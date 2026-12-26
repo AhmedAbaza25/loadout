@@ -2,7 +2,7 @@
 const {chromium}=require('playwright'),os=require('os'),path=require('path'),fs=require('fs'),{execFileSync}=require('child_process');
 const T=path.join(os.tmpdir(),'loadout-shots'),raw=path.join(T,'raw');fs.mkdirSync(raw,{recursive:true});
 const demo=process.argv[2]=='demo';
-(async()=>{const b=await chromium.launch();
+(async()=>{const b=await chromium.launch({args:['--allow-file-access-from-files']});
 const page=async(w,h,d)=>{const p=await(await b.newContext({viewport:{width:w,height:h},deviceScaleFactor:d})).newPage();await p.addInitScript(demo=>{sessionStorage.setItem('loadout-open',1);window.SEED=S=>{S.hi=1;S.conn.pass=0;S.before=[];S.ui.splash=0;S.ui.tabs={free:0};S.stones=['firstfinish','perfect','done','closer','century','collector','genremaster','everywhere','critic','trophywall','saga','perfectionist','fullloadout','month','streak'];
  const t={eldenring:'Put out the third sun. The mirror city is east, past the well.',rdr2:'Train stopped at the ridge.',alanwake2:'Room 9 needs a key. The clerk has it.'};if(demo)S.games.forEach(g=>{if(g.stops)g.stops[0].t=t[g.id]||'';});S.mon.ids[2]='celeste';S.ui.video=0;if(!demo){S.games=S.games.filter(g=>g.id!='alanwake2');S.mon.ids=S.mon.ids.map(i=>i=='alanwake2'?'forza5':i)}}},demo);return p};
 const open=async(p,h)=>{await p.goto('file://'+T+(demo?'/demo':'/real')+'/index.html#'+h);await p.reload();await p.waitForTimeout(1800)},f=n=>({path:path.join(raw,n+'.png')});

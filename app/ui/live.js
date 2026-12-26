@@ -654,14 +654,22 @@ const HOST = (() => {
     g.un = un; if (!quiet) facts.put(k);
     return fresh.map(x => ACH[k].findIndex(a => a[5] == x)).filter(i => i >= 0);
   }
+  /* what Playnite's achievements add-on knew, by Steam's own names and then by the names people read. A file of the game that says more wins */
+  async function fromPlaynite(g) {
+    const k = keyOf(g); await list1(k); if (!ACH[k]) return;
+    const by = new Map(ACH[k].flatMap(a => [[norm(a[0]), a[5]], [String(a[5]).toLowerCase(), a[5]]])), got = g.pm.map(([id, name, at]) => [by.get(id.toLowerCase()) || by.get(norm(name)), at]).filter(x => x[0]), un = [...new Set(got.map(x => x[0]))];
+    if (un.length <= (g.un?.length || 0)) return; g.un = un; g.sv = 'Playnite';
+    const at = got.map(x => x[1]).filter(t => t > 1e9).sort((a, b) => a - b), P = kept._past ??= {}; if (at.length) (P.un ??= {})[k] = at;
+  }
   /* some local copies write their own list of what was unlocked, beside their saves */
   async function localMine(g) {
     if (!g.app || app.from1(g)) return [];
+    if (g.pm) await fromPlaynite(g);
     const k = keyOf(g); let l = await run('local_unlocks', { steam: +g.app, dir: g.path || '' }).catch(() => null) || {}, own = 0;
     /* no such file: many games name their achievements in the save itself */
     if (!Object.keys(l).length) { if (!g.save?.dir) return []; await list1(k); if (!ACH[k]) return []; own = 1; l = Object.fromEntries((await run('save_unlocks', { dir: g.save.dir, ids: ACH[k].map(a => a[5]).filter(Boolean) }).catch(() => [])).map(x => [x, 0])) }
     await list1(k); if (!ACH[k]) return [];
-    const un = Object.keys(l).filter(x => ACH[k].some(a => a[5] == x)); if (!un.length) return []; const had = new Set(g.un || []), fresh = g.un ? un.filter(x => !had.has(x)) : [];
+    const un = Object.keys(l).filter(x => ACH[k].some(a => a[5] == x)); if (!un.length || g.sv == 'Playnite' && un.length <= (g.un?.length || 0)) return []; const had = new Set(g.un || []), fresh = g.un ? un.filter(x => !had.has(x)) : [];
     g.un = un; g.sv = own ? 'its save' : 'the achievements file beside its saves'; const t = Object.values(l).filter(t => t > 1e9); if (t.length) { const P = kept._past ??= {}; (P.un ??= {})[k] = t.sort((a, b) => a - b) }
     return fresh.map(x => ACH[k].findIndex(a => a[5] == x));
   }
@@ -775,7 +783,7 @@ const HOST = (() => {
       const got = await run('saves', { games: [...all, ...s.before].map(g => ({ id: g.id, name: g.t, dir: g.path || '', steam: +g.app || 0 })) });
       for (const [id, v] of Object.entries(got)) {
         P.sv[id] = join({ x: P.sv[id] }, 'x', v.days); const g = app.any(id); if (!g || app.from1(g)) continue;
-        g.save = { dir: v.dir, first: Math.min(v.first, P.sv[id][0] || v.first), last: v.last, n: P.sv[id].length, bytes: v.bytes }; if (!g.src) { if (v.played && !(g.hs == 3)) { g.hrs = v.played.h; g.hs = v.played.sure ? 1 : 2 } continue }
+        g.save = { dir: v.dir, first: Math.min(v.first, P.sv[id][0] || v.first), last: v.last, n: P.sv[id].length, bytes: v.bytes }; if (!g.src) { if (v.played && g.hs != 3 && !(g.hs == 6 && v.played.h <= g.hrs)) { g.hrs = v.played.h; g.hs = v.played.sure ? 1 : 2 } continue }
         /* the game's own count in its save. It wins when it is more than what was seen here */
         if (v.played && app.counts(g) && (v.played.h > (g.hrs || 0) || v.played.sure && g.hs == 3)) { g.hrs = v.played.h; delete g.told; g.hs = v.played.sure ? 1 : 2 }
         g.last = Math.max(g.last || 0, v.last * 1000);
@@ -882,6 +890,17 @@ const HOST = (() => {
       }
     });
   }
+  /* ---------- moving in from Playnite ----------
+     `playnite.js` decides what comes in. Here are its files, the names on Steam of what no store gave, and what follows once the games are in. */
+  const playnite = {
+    find: () => run('playnite_here').catch(() => null), pick: () => run('pick_folder').catch(() => null),
+    async read(dir, say) { const off = await event.listen('playnite', ({ payload: [at, of] }) => say(.1 + .75 * at / Math.max(1, of), 'Reading your Playnite library', `${at.toLocaleString('en-US')} of ${app.games(of)}`)); try { return await run('playnite_read', { dir }) } finally { off() } },
+    /* the number on Steam brings the cover, the pictures and the list of achievements */
+    async name(l) { if (!l.length) return; try { (await run('book_named', { names: l.map(r => r.t) })).forEach((n, i) => { if (n) l[i].app = String(n) }) } catch {} },
+    done() { ver++; (async () => { for (const g of S().games) if (g.pm) await localMine(g).catch(() => {}); app.sync(); app.save(); draw(0) })(); app.sync(); app.save(); targets(); later(); app.render(1); memAt = 0; memSoon() },
+    /* said once, when Playnite is on this PC */
+    async ask() { if (S().told.pn || boot.pc.os != 'windows' || !await playnite.find()) return; S().told.pn = 1; app.save(); app.toast('Playnite is on this PC. Your hours, ratings and achievements can come with you', () => app.A.playnite(), 'Bring them') },
+  };
   const NOT = 'Loadout cannot read achievements from';
   function noAch(g) {
     const n = INFO[keyOf(g)]?.[7], st = app.copies(g).some(c => c.src == 'steam');
@@ -969,7 +988,7 @@ const HOST = (() => {
       if (!g.tags.length) g.tags = [...f.tags]; g.year ||= f.year; g.dev ||= clean(f.dev); g.meta ||= f.meta;
       for (const [a, b] of [['cover0', f.cover], ['hero0', f.hero], ['logo0', f.logo]]) if (b && (steam || !g[a])) { if (g[a] != b) delete logos[keyOf(g)]; g[a] = b }
       /* Steam counts its own hours. The app may be a little ahead of Steam's file, so the larger one stays */
-      if (f.minutes != null) { const rest = c == g ? (g.also || []).reduce((a, x) => a + (x.h || 0), 0) : g.hrs - (c.h || 0), mineH = c == g ? g.hrs - rest : c.h || 0, h = Math.max(mineH, hrs); if (c != g) c.h = h; g.hrs = +(rest + h).toFixed(2) }
+      if (f.minutes != null) { const rest = c == g ? (g.also || []).reduce((a, x) => a + (x.h || 0), 0) : g.hrs - (c.h || 0), mineH = c == g ? g.hrs - rest : c.h || 0, h = Math.max(mineH, hrs); if (g.hs == 6 && h > mineH) delete g.hs; if (c != g) c.h = h; g.hrs = +(rest + h).toFixed(2) }
       g.last = Math.max(g.last, last);
       if (c != g && g.inst == 'none' && c.inst == 'installed') app.useCopy(g, app.copies(g).findIndex(x => x.src == f.src && x.ref == f.id));
     }
@@ -1456,12 +1475,13 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
       const seen = a.LAUNCH.filter(k => here.includes(k) || a.S.conn[k] || a.busy[k]), none = a.LAUNCH.filter(k => !seen.includes(k));
       return a.setPage('connections', `${a.localCard()}<section class="lch"><div class="head"><h2>Launchers on this PC</h2>${seen.some(k => a.S.conn[k]) ? '<button class="btn flat" data-a="linkall">Read all again</button>' : ''}</div>${seen.some(need) ? '<p class="sub">Sign in opens the store’s own page in a window here, and it closes when you are in. Loadout never sees your password.</p>' : ''}${seen.map(row).join('') || '<p class="sub">No launcher was found. When you install one, read the drives again from Storage.</p>'}
  ${none.length ? `<h2 class="gap">Not on this PC</h2><div class="nol">${none.map(k => `<span>${a.mark(k)}${a.SRC[k]}</span>`).join('')}</div>` : ''}
+ <h2 class="gap">Another library</h2>${a.pnLine()}
  <h2 class="gap">Subscription</h2><div class="conn st"><span class="mt">${a.mark('xbox')}</span><div><h3>Game Pass</h3><p class="dim">The PC catalogue, what leaves soon, and your renewal date.</p></div>${a.sw('conn', a.S.conn.pass, 'Game Pass subscription', 'pass')}</div></section>
  <div class="two"><section>${a.watched()}</section><section class="stack">${step('Where the facts come from', [['The launcher on this PC', 'What is installed, where, how big, and how it starts'], ['Steam’s store', 'Covers, descriptions, genres, prices for your country and PC requirements'], ['Your own image or video', 'Always wins when you set one']])}${step('How achievements are read', [['Steam games', 'From the files Steam keeps on this PC. You cannot edit them.'], ['Local games', 'Names from Steam’s list. What you unlocked comes from the game’s own file, and you tick it only when there is none.'], ['Epic, GOG, EA, Ubisoft and Xbox', 'Sign in once on the store’s own page. Loadout never sees the password.'], ['Battle.net, Rockstar and Riot', 'Not yet.']])}</section></div>`);
     };
     HOST.dataRows = () => `${a.gapRow()}${a.line('file', 'Export your library', 'Games, ratings, notes and collections, as text', '<button class="btn" data-a="copy">Copy</button>')}${a.line('flag', 'Something missing or wrong?', 'Saves what Loadout sees on this PC. It stays here until you send it', '<button class="btn" data-a="report">Save a report</button>')}${a.line('bin', 'Start over', 'Clears Loadout. Your games stay on the PC', '<button class="btn" data-a="reset">Start over</button>')}`;
     D.reset = () => `<h2>Clear everything in Loadout?</h2><p class="dim">Your ratings, notes, collections and local games are removed from Loadout. The games themselves are not touched. This cannot be undone.</p>`;
-    D.scan = () => `<h2>Add games</h2><div class="ways w3"><button type="button" data-a="add1"><span class="med">${ic('file')}</span><span><strong>One game</strong><small>Pick its program, its shortcut or its setup file</small></span></button><button type="button" data-a="addf"><span class="med">${ic('folder')}</span><span><strong>A whole folder</strong><small>Every folder inside is matched to a game by its name</small></span></button><button type="button" data-a="saves"><span class="med">${ic('down')}</span><span><strong>From its saves</strong><small>Games you played here, even if they are gone</small></span></button><button type="button" data-a="oldadd"><span class="med">${ic('clock')}</span><span><strong>One you no longer have</strong><small>From a console, a disc or an old account</small></span></button></div><p class="dim">Games from the launchers you connected appear without this.</p>`;
+    D.scan = () => `<h2>Add games</h2><div class="ways w3"><button type="button" data-a="add1"><span class="med">${ic('file')}</span><span><strong>One game</strong><small>Pick its program, its shortcut or its setup file</small></span></button><button type="button" data-a="addf"><span class="med">${ic('folder')}</span><span><strong>A whole folder</strong><small>Every folder inside is matched to a game by its name</small></span></button><button type="button" data-a="saves"><span class="med">${ic('down')}</span><span><strong>From its saves</strong><small>Games you played here, even if they are gone</small></span></button><button type="button" data-a="oldadd"><span class="med">${ic('clock')}</span><span><strong>One you no longer have</strong><small>From a console, a disc or an old account</small></span></button></div>${a.pnLine()}<p class="dim">Games from the launchers you connected appear without this.</p>`;
 
     /* actions that touch the computer */
     const tell = e => a.toast(String(e)), kind0 = A.kind, wish0 = A.wish, unwish0 = A.unwish, wsync0 = A.wsync, unwatch = A.watch, claim0 = A.claim, free0 = A.free;
@@ -1535,6 +1555,7 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
     await sleep(600); const put = await setups().catch(() => 0);
     if (put && !S().told.setups) { S().told.setups = 1; app.save(); app.toast(`${put} setup${put == 1 ? ' now opens' : 's now open'} the right setup file`) }
     if (S().hi) { reading = 1; await during('pc', 'Your launchers', 'New games, and what is installed now', () => reread(connected())).catch(() => {}); reading = null }
+    playnite.ask().catch(() => {});
     for (const f of S().folders) { f.drive ||= driveOf(f.path)?.id; if (app.drv(f.drive)?.on) await lookIn(f.path).catch(() => {}) }
     rightKinds(); await setups().catch(() => {}); await refresh(); draw(); await memory().catch(() => {}); series().catch(() => {}); storesDaily().catch(() => {});
     const plugs = async () => { if (document.hidden) return; const r = drives(await run('drives')); if (r.changed) { app.save(); draw(0) } if (r.back) check(0) };
@@ -1547,7 +1568,7 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
 
   return {
     state: null, accent: null, here, known, pc: null, money, moved: () => moved(), lookup, chosen: g => remember(g), again: (id, p) => again(id, p).catch(e => app.toast(String(e))), watching: () => targets(), rescan: () => reread(connected()).catch(() => {}),
-    best, needing, snap: g => g.snap || '', tags: g => { const a = ART[keyOf(g)]?.[6] || ART[g.app0]?.[6]; return a?.t?.length ? a : null }, firstYear: g => { const a = ART[keyOf(g)]?.[6]?.y || ART[g.app0]?.[6]?.y || 0, b = born.get(keyOf(g)) || 0; return a && b ? Math.min(a, b) : a || b }, widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : serFor != serHow() && serHow() > 1 && !groups.size ? { n: 0, of: 0, t: '', wait: 1 } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, sign, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: s => { keep(s); serSoon() }, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
+    playnite, best, needing, snap: g => g.snap || '', tags: g => { const a = ART[keyOf(g)]?.[6] || ART[g.app0]?.[6]; return a?.t?.length ? a : null }, firstYear: g => { const a = ART[keyOf(g)]?.[6]?.y || ART[g.app0]?.[6]?.y || 0, b = born.get(keyOf(g)) || 0; return a && b ? Math.min(a, b) : a || b }, widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : serFor != serHow() && serHow() > 1 && !groups.size ? { n: 0, of: 0, t: '', wait: 1 } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, sign, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: s => { keep(s); serSoon() }, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
     /* starting over also signs out everywhere, and lets go of what the accounts and the past gave */
     restart(was) {
       if (was?.told?.steamIn) run('steam_forget').catch(() => {}); for (const k of WITH) if (was?.told?.in?.[k]) run('store_forget', { store: k }).catch(() => {});
@@ -1575,7 +1596,7 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
     await HOST.start();
     if (sessionStorage.getItem('loadout-open') || !(HOST.state?.ui?.splash ?? 1)) document.getElementById('splash')?.remove();
     sessionStorage.setItem('loadout-open', 1);
-    for (const f of ['gem.js', 'widget-view.js', 'series.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'story.js', 'start.js', 'whatif.js', 'mood.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s) });
+    for (const f of ['gem.js', 'widget-view.js', 'series.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'playnite.js', 'story.js', 'start.js', 'whatif.js', 'mood.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s) });
   } catch (e) {
     document.getElementById('splash')?.remove();
     const p = document.createElement('p'); p.style.cssText = 'padding:40px;font:16px sans-serif'; p.textContent = 'Loadout could not start: ' + (e?.message || e); document.body.append(p);

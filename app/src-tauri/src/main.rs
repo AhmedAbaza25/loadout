@@ -17,6 +17,7 @@ mod marks;
 mod net;
 mod old;
 mod pc;
+mod playnite;
 mod reader;
 mod signin;
 mod steam;
@@ -459,6 +460,20 @@ fn missing(paths: Vec<String>) -> Vec<String> {
     paths.into_iter().filter(|p| !Path::new(p).exists()).collect()
 }
 
+/// The folder of Playnite's data, when it is on this PC.
+#[tauri::command(async)]
+fn playnite_here() -> Option<PathBuf> {
+    playnite::here()
+}
+
+/// Every game that Playnite knows. The page hears how far it is, as `playnite` with a number out of another.
+#[tauri::command(async)]
+fn playnite_read(app: AppHandle, dir: String) -> Res<playnite::Library> {
+    playnite::read(Path::new(&dir), |at, of| {
+        let _ = app.emit("playnite", (at, of));
+    })
+}
+
 const LINKS: [&str; 14] = [
     "https:", "steam:", "com.epicgames.launcher:", "goggalaxy:", "uplay:", "origin2:", "link2ea:", "battlenet:", "ms-windows-store:", "ms-settings:", "msgamingapp:", "msxbox:",
     "heroic:", "shell:AppsFolder\\",
@@ -728,7 +743,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             boot, save, scan, achievements, steam_library, steam_wish, steam_forget, drives, accent, page, pick_folder, pick_game, look, missing, launch, reader, open_folder, watch_for, notify, at_login, report_here,
             frame::win, frame::win_place, frame::win_fit, update_look, update_get, update_ready, update_now,
-            steam_replay, history, saves, saves_left, book_search, book_named, local_unlocks, save_unlocks, deals_key, deals_read, picture_keep, setup_files, old_art, old_search, store_read, store_page, store_stop, store_forget, xbox_past, backups, backup_make, backup_restore,
+            steam_replay, history, saves, saves_left, book_search, book_named, local_unlocks, save_unlocks, deals_key, deals_read, picture_keep, setup_files, old_art, old_search, store_read, store_page, store_stop, store_forget, xbox_past, playnite_here, playnite_read, backups, backup_make, backup_restore,
             widget::widget_set, widget::widget_get, widget::widget_size, widget::widget_place, widget::widget_do
         ])
         .on_window_event(|w, e| {
