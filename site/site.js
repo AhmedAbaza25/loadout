@@ -22,12 +22,12 @@ const GAMES = [['eldenring', 'Elden Ring', 64], ['cyberpunk', 'Cyberpunk 2077', 
 let on = 0, from = Date.now() - 4128e3;
 const drawWidget = () => {
   const f = new FormData($('#wf')), wide = innerWidth > 1140, few = innerWidth <= 640;
-  $('#wdg').innerHTML = WIDGET({ look: f.get('look'), clear: +$('#w-clear').value, dir: 'row', shape: f.get('shape'), size: wide ? 'xl' : few ? 'm' : 'l', line: few ? 3 : 0, names: 0, hot: '#c6ff00', round: 'soft', gap: 'm', bars: 1, time: 1, logo: 0, tap: 'play',
+  $('#wdg').innerHTML = WIDGET({ look: f.get('look'), clear: +$('#w-clear').value, dir: 'row', shape: f.get('shape'), size: wide ? 'xl' : few ? 'm' : 'l', line: innerWidth <= 860 ? 3 : 0, names: 0, hot: '#c6ff00', round: 'soft', gap: 'm', bars: 1, time: 1, logo: 0, tap: 'play',
     games: GAMES.map(([id, t, pct], i) => ({ id, t, pct, img: [`img/covers/${id}.webp`], from: i == on ? from : 0, off: 0 })) });
 };
 $('#wf').addEventListener('input', drawWidget);
 $('#wdg').addEventListener('click', e => { const b = e.target.closest('button[data-id]'), i = b ? GAMES.findIndex(g => g[0] == b.dataset.id) : -1; if (i < 0) return; if (i == on) on = -1; else { on = i; from = Date.now() } drawWidget(); $(`#wdg button[data-id="${b.dataset.id}"]`)?.focus() });
-let wide; addEventListener('resize', () => { const k = (innerWidth > 1140) + (innerWidth > 760) + (innerWidth > 640); if (k != wide) { wide = k; drawWidget() } }); drawWidget();
+let wide; addEventListener('resize', () => { const k = (innerWidth > 1140) + (innerWidth > 860) + (innerWidth > 640); if (k != wide) { wide = k; drawWidget() } }); drawWidget();
 
 /* stones: a rock until it is opened. The gem is drawn live when the graphics card is quick enough, and is a picture otherwise */
 const STONES = { century: ['Century', 'Play one game for 100 hours', '#4a78ff'], firstfinish: ['First finish', 'Finish your first game', '#4df59a'], perfectionist: ['Perfectionist', 'Get every achievement in a game', '#ff7a26'], collector: ['Collector', 'Have 25 games in your library', '#b27bff'], saga: ['Whole saga', 'Finish every game of a series', '#5cf0d0'] };
