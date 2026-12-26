@@ -3,6 +3,8 @@
 
 mod account;
 mod backup;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod battlenet;
 mod book;
 mod deals;
 mod epic;
@@ -133,6 +135,8 @@ struct Boot {
     drives: Vec<pc::Drive>,
     here: Vec<(&'static str, String)>,
     screen: [u32; 3],
+    /// every screen that is connected: width, height and refresh rate, the main one first
+    screens: Vec<[u32; 3]>,
     version: &'static str,
     tags: &'static [(u64, &'static str)],
     playing: Option<watch::Play>,
@@ -141,14 +145,19 @@ struct Boot {
 #[tauri::command(async)]
 fn boot(app: AppHandle, core: State<Core>) -> Res<Boot> {
     let_pictures(&app);
-    let screen = app.primary_monitor().ok().flatten().map(|m| *m.size()).unwrap_or_default();
+    let main = app.primary_monitor().ok().flatten();
+    let screen = main.as_ref().map(|m| *m.size()).unwrap_or_default();
+    let mut all = app.available_monitors().unwrap_or_default();
+    all.sort_by_key(|m| main.as_ref().is_none_or(|p| p.position() != m.position()));
     Ok(Boot {
         state: read_state(&data(&app)?),
         pc: pc::read(),
         accent: pc::accent(),
         drives: pc::drives(),
         here: stores::here(&stores::Places { drives: pc::roots() }),
-        screen: [screen.width, screen.height, pc::hertz()],
+        screen: [screen.width, screen.height, pc::hertz(None)],
+        // a screen that stands on its side is still played on in the wide way
+        screens: all.iter().map(|m| [m.size().width.max(m.size().height), m.size().width.min(m.size().height), pc::hertz(m.name().map(|n| n.as_str()))]).collect(),
         version: env!("CARGO_PKG_VERSION"),
         tags: &steam::TAGS,
         playing: core.playing.lock().unwrap().clone(),
@@ -657,8 +666,8 @@ fn report(to: &str, saves: serde_json::Value) -> std::io::Result<()> {
     let place = stores::Places { drives: pc::roots() };
     let all = ["epic", "xbox", "gog", "ubisoft", "ea", "battlenet", "rockstar", "riot", "itch"].map(String::from);
     let v = serde_json::json!({
-        "version": env!("CARGO_PKG_VERSION"), "pc": pc::read(), "hertz": pc::hertz(), "accent": pc::accent(), "drives": pc::drives(),
-        "here": stores::here(&place), "steam": steam::root().map(|r| steam::scan(&r)), "steam files": steam::root().map(|r| steam::seen(&r)), "epic files": epic::seen(&epic::Dirs::here()), "others": stores::scan(&all, &place),
+        "version": env!("CARGO_PKG_VERSION"), "pc": pc::read(), "hertz": pc::hertz(None), "accent": pc::accent(), "drives": pc::drives(),
+        "here": stores::here(&place), "steam": steam::root().map(|r| steam::scan(&r)), "steam files": steam::root().map(|r| steam::seen(&r)), "epic files": epic::seen(&epic::Dirs::here()), "battle.net files": battlenet::seen(&battlenet::files()), "others": stores::scan(&all, &place),
         "saves without a time": saves, "sign-ins": signin::wrong(), "crash": std::fs::read_to_string(crash_file()).ok(),
     });
     std::fs::write(to, serde_json::to_string_pretty(&v).unwrap_or_default())

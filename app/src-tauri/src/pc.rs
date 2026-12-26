@@ -61,13 +61,16 @@ fn gpu() -> (String, u32) {
     (name.unwrap_or_default(), (bytes as f64 / 1_073_741_824.0).round() as u32)
 }
 
-/// The refresh rate of the main screen, in Hz.
-pub fn hertz() -> u32 {
+/// The refresh rate of a screen, in Hz. `name` is Windows' own name for it, such as `\\\\.\\DISPLAY2`; without one it is the main screen.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub fn hertz(name: Option<&str>) -> u32 {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
         let mut m = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
-        if EnumDisplaySettingsW(None, ENUM_CURRENT_SETTINGS, &mut m).as_bool() && m.dmDisplayFrequency > 1 {
+        let wide: Option<Vec<u16>> = name.map(|n| n.encode_utf16().chain([0]).collect());
+        let of = wide.as_ref().map_or(windows::core::PCWSTR::null(), |w| windows::core::PCWSTR(w.as_ptr()));
+        if EnumDisplaySettingsW(of, ENUM_CURRENT_SETTINGS, &mut m).as_bool() && m.dmDisplayFrequency > 1 {
             return m.dmDisplayFrequency;
         }
     }

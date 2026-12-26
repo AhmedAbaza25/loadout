@@ -304,7 +304,8 @@ mod registry {
             if matches!(id.as_str(), "" | "battle.net" | "launcher" | "socialclub") || of_steam(&e.dir) || out.iter().any(|g| g.path.eq_ignore_ascii_case(&e.dir)) {
                 continue;
             }
-            let launch = main_exe(Path::new(&e.dir)).map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+            // Battle.net starts its own games, see battlenet.rs
+            let launch = if src == "battlenet" { String::new() } else { main_exe(Path::new(&e.dir)).map(|p| p.to_string_lossy().to_string()).unwrap_or_default() };
             let size = if e.kb > 0 { e.kb * 1024 } else { known_size(Path::new(&e.dir)) };
             out.push(Found { src, id, launch, size, name: e.name.clone(), installed: true, path: e.dir.clone(), ..Default::default() });
         }
@@ -412,8 +413,12 @@ pub fn scan(want: &[String], p: &Places) -> Vec<Found> {
         out.extend(xbox(&p.drives));
         out.extend(riot(&data.join("Riot Games")));
         out.extend(itch(&roam.join("itch/apps")));
+        let (blizzard, others): (Vec<_>, Vec<_>) = registry::others(&p.drives).into_iter().partition(|g| g.src == "battlenet");
+        let [db, config] = crate::battlenet::files();
+        let exe = registry::here().into_iter().find(|x| x.0 == "battlenet").map(|x| x.1).unwrap_or_default();
+        let blizzard = crate::battlenet::join(blizzard, &db, &config, &exe);
         // a game bought on Epic that opens its maker's launcher is Epic's
-        for g in registry::others(&p.drives) {
+        for g in others.into_iter().chain(blizzard) {
             if g.path.is_empty() || !out.iter().any(|x: &Found| x.installed && x.path.eq_ignore_ascii_case(&g.path)) {
                 out.push(g);
             }

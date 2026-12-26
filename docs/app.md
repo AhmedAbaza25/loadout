@@ -26,7 +26,8 @@ Tauri 2: a Rust core for the PC, and the prototype's own screens as the interfac
 | `src-tauri/src/net.rs` | Reads pages from a fixed list of sites and keeps them for a while |
 | `src-tauri/src/main.rs` | The commands the screens can call, the tray, saving, the report |
 | `ui/live.js` | Joins the screens to the core. Fills the `HOST` hooks in `prototype/app.js` |
-| `ui/scores.js` | Rough speed of processors and graphics cards, for "On this PC" |
+| `../prototype/scores.js` | Rough speed of processors and graphics cards, for "On this PC" |
+| `../prototype/whatif.js` | Try another PC: the same games on other parts, with DLSS, frame generation and ray tracing |
 | `build-ui.mjs` | Puts `prototype/` and `ui/` together into `dist/` |
 
 The screens live in `prototype/` once. `HOST` is null in the browser, so the prototype keeps its samples, and is filled in the app, which has none.

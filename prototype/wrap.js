@@ -77,9 +77,15 @@ function slides(d) {
     put('one', t.g, `<p class="wk">Your game of ${d.y}</p><div class="wlogo">${title(t.g, 'h2')}</div>${t.h >= 1 ? `<p class="wone">${t.sure < t.h * .98 ? 'About ' : ''}${nH(t.h)} hours${d.h ? `, ${Math.round(t.h / d.h * 100)}% of your year` : ''}</p>` : ''}`, 'one');
     if (d.top.length > 2) put('five', d.top[1].g, `<p class="wk">Your top ${d.top.length}</p><ol class="wtop">${d.top.map((r, i) => `<li style="--i:${d.top.length - i}"><b>${i + 1}</b>${cover(r.g)}<span><strong dir="auto">${esc(r.g.t)}</strong><small>${r.h >= .5 ? `${r.sure < r.h * .98 ? 'About ' : ''}${nH(r.h)} hours` : 'Played'}</small></span></li>`).join('')}</ol>`, 'five');
   }
-  put('share', t?.g, `<div class="wshare"><div class="wcard"><canvas aria-label="A picture of your year to share"></canvas></div><div class="wdo"><p class="wk">${d.y}</p><h2>Show it to someone</h2><p>Your name is not on it. Only your games are.</p><div class="seg" role="group" aria-label="Shape">${[['story', 'Story'], ['post', 'Post']].map(([k, n]) => `<button data-w1="shape" data-id="${k}" aria-pressed="${shape == k}">${n}</button>`).join('')}</div><div class="row"><button class="btn hot" data-w1="keep">${ic('down')}Save picture</button><button class="btn" data-w1="copy">Copy picture</button></div><div class="row"><button class="btn wfinb" data-w1="close">${ic('check')}Finish</button><button class="btn flat" data-w1="again">${ic('scan')}Watch again</button></div><details><summary>How this was counted</summary><p>${how(d)}</p></details></div></div>`, 'end');
+  put('share', t?.g, `<div class="wshare"><div class="wcard"><canvas aria-label="A picture of your year to share"></canvas></div><div class="wdo"><p class="wk">${d.y}</p><h2>Show it to someone</h2>${nameBox()}<div class="seg" role="group" aria-label="Shape">${[['story', 'Story'], ['post', 'Post']].map(([k, n]) => `<button data-w1="shape" data-id="${k}" aria-pressed="${shape == k}">${n}</button>`).join('')}</div><div class="row"><button class="btn hot" data-w1="keep">${ic('down')}Save picture</button><button class="btn" data-w1="copy">Copy picture</button></div><div class="row"><button class="btn wfinb" data-w1="close">${ic('check')}Finish</button><button class="btn flat" data-w1="again">${ic('scan')}Watch again</button></div><details><summary>How this was counted</summary><p>${how(d)}</p></details></div></div>`, 'end');
   return out;
 }
+/* the owner's name on the picture. It is empty until they type one, and it goes nowhere but the picture */
+const NAME = 24, myName = () => String(X.S.me.name || '').trim(), nameBox = () => `<label class="wname"><span>Your name</span><input type="text" data-name maxlength="${NAME}" dir="auto" autocomplete="off" spellcheck="false" placeholder="Leave it empty for no name" value="${esc(myName())}"></label>`;
+/* one name, in the size that fits. An Arabic name is drawn from right to left with its own letters */
+async function nameFont(n) { if (/[\u0600-\u06ff]/.test(n)) await Promise.all(['600', '700'].map(w => document.fonts?.load?.(`${w} 40px "IBM Plex Sans Arabic"`, n))).catch(() => {}) }
+function drawName(x, n, at, y, max, size, col, al = 'right') { if (!n) return; x.save(); x.fillStyle = col; x.direction = /[\u0590-\u08ff]/.test(n) ? 'rtl' : 'ltr'; x.textAlign = al; do x.font = `700 ${size}px "Instrument Sans","IBM Plex Sans Arabic",system-ui,sans-serif`; while (x.measureText(n).width > max && (size -= 2) > 22); x.fillText(n, at, y, max); x.restore() }
+let naming = 0; const typed = (e, then) => { if (!e.target.matches?.('[data-name]')) return; X.S.me.name = [...e.target.value].slice(0, NAME).join(''); save(); clearTimeout(naming); naming = setTimeout(then, 180) };
 const how = d => `${nH(d.exact)} hours are exact: they come from ${HOST && past().yr?.[d.y] ? "Steam's own record of your year and " : ''}the sessions that Loadout saw.${d.h - d.exact >= .5 ? ` About ${nH(d.h - d.exact)} more come from games that only keep a total. Loadout gives this year the part that your achievements, screenshots, saves and Windows point to.` : ''} ${HOST && !X.S.told.steamIn && X.S.conn.steam ? 'Sign in to Steam in Settings, Connections, and its own yearly record fills in the rest.' : 'From now on every session is saved with its date, so next year will be exact.'}`;
 
 function open(y) {
@@ -87,7 +93,7 @@ function open(y) {
   close(1); back = document.activeElement; box = document.createElement('div'); box.id = 'wrap'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', `Your ${y} in games`); box.tabIndex = -1;
   D0.s = slides(D0); at = -1; held = 0;
   box.innerHTML = `<div class="wbg" aria-hidden="true"></div><div class="wtopbar" data-tauri-drag-region><div class="wps">${D0.s.map((_, i) => `<button data-w1="to" data-id="${i}" aria-label="Part ${i + 1} of ${D0.s.length}"><i></i></button>`).join('')}</div><button class="btn sq" data-w1="hold" aria-label="Pause" title="Pause">${ic('pause')}</button><button class="btn wfinb" data-w1="close">${ic('x')}Close</button></div><div class="wst" aria-live="polite"></div><button class="wnav l" data-w1="prev" aria-label="Back">${ic('back')}</button><button class="wnav r" data-w1="next" aria-label="Next">${ic('next')}</button>`;
-  document.body.append(box); document.body.classList.add('wrapping'); shut(1); box.addEventListener('click', press); box.focus({ preventScroll: true }); show(0);
+  document.body.append(box); document.body.classList.add('wrapping'); shut(1); box.addEventListener('click', press); box.addEventListener('input', e => typed(e, () => box && draw())); box.focus({ preventScroll: true }); show(0);
   X.S.wseen = { ...(X.S.wseen || {}), [y]: 1 }; save();
 }
 function close(quiet) { clearTimeout(tm); if (!box) return; const b = box; box = null; document.body.classList.remove('wrapping'); shut(0); if (quiet || still.matches) b.remove(); else b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards' }).finished.finally(() => b.remove()); if (!quiet) { X.render(1); back?.isConnected && back.focus?.({ preventScroll: true }) } }
@@ -112,7 +118,7 @@ function press(e) {
   if (k == 'close') close(); else if (k == 'next') show(at + 1); else if (k == 'prev') show(at - 1); else if (k == 'to') show(+b.dataset.id); else if (k == 'hold') hold(held ? 0 : 1); else if (k == 'again') { held = 0; show(0) }
   else if (k == 'shape') { shape = b.dataset.id; box.querySelectorAll('[data-w1=shape]').forEach(x => x.setAttribute('aria-pressed', x == b)); draw() } else if (k == 'keep') keep(); else if (k == 'copy') copy();
 }
-document.addEventListener('keydown', e => { if (!box) return; const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (e.key == 'Escape') close(); else if (k) show(at + k); else if (e.key == ' ' && e.target == box) hold(held ? 0 : 1); else if (e.key == 'Tab') { const f = [...box.querySelectorAll('button:not([disabled]):not([hidden]),summary')].filter(x => x.offsetWidth), i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus(); e.stopPropagation(); return } else return; e.preventDefault(); e.stopPropagation() }, true);
+document.addEventListener('keydown', e => { if (!box) return; if (e.target.matches?.('[data-name]') && !/^(Escape|Tab)$/.test(e.key)) return e.stopPropagation(); const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (e.key == 'Escape') close(); else if (k) show(at + k); else if (e.key == ' ' && e.target == box) hold(held ? 0 : 1); else if (e.key == 'Tab') { const f = [...box.querySelectorAll('button:not([disabled]):not([hidden]),input,summary')].filter(x => x.offsetWidth), i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus(); e.stopPropagation(); return } else return; e.preventDefault(); e.stopPropagation() }, true);
 document.addEventListener('visibilitychange', () => { if (box && !held) { if (document.hidden) { left -= performance.now() - since; clearTimeout(tm) } else go1() } });
 
 /* ---------- the picture to share, drawn here so it never leaves the PC until the owner sends it ---------- */
@@ -125,7 +131,7 @@ let drawing = 0;
 async function draw() {
   const c = q1('.wcard canvas'), my = ++drawing, W = 1080, H = shape == 'story' ? 1920 : 1350, d = D0, S1 = H == 1920; if (!c) return; c.width = W; c.height = H; c.style.aspectRatio = `${W}/${H}`;
   const hot = getComputedStyle(document.documentElement).getPropertyValue('--hot').trim() || '#c6ff00', x = c.getContext('2d'); x.fillStyle = '#070909'; x.fillRect(0, 0, W, H);
-  await Promise.all(['500', '600', '700'].map(w => document.fonts?.load?.(w + ' 40px "Instrument Sans"'))).catch(() => {});
+  await Promise.all(['500', '600', '700'].map(w => document.fonts?.load?.(w + ' 40px "Instrument Sans"'))).catch(() => {}); await nameFont(myName());
   const five = await Promise.all(d.top.map(r => load(urls(pic(r.g))))), hero = d.top[0] && await load(urls(pic(d.top[0].g, 1600))); if (!box || my != drawing) return;
   const F = (n, w = 600, f = '"Instrument Sans","IBM Plex Sans Arabic",system-ui,sans-serif') => `${w} ${n}px ${f}`, fit = (t, w) => { if (x.measureText(t).width <= w) return t; while (t.length > 1 && x.measureText(t + '…').width > w) t = t.slice(0, -1); return t.trim() + '…' };
   if (hero || five[0]) { x.save(); x.filter = 'blur(3px)'; x.globalAlpha = .9; cut(x, hero || five[0], -20, -20, W + 40, S1 ? 1010 : 720); x.restore() }
@@ -136,7 +142,7 @@ async function draw() {
   x.save(); x.translate(m, 64); x.scale(.66, .66); x.translate(-31, -32); document.querySelectorAll('.brand svg path').forEach(p => { x.fillStyle = /hot/.test(p.getAttribute('fill') || '') ? hot : '#fff'; x.fill(new Path2D(p.getAttribute('d'))) }); x.restore();
   /* ink starts exactly on the margin, whatever the letter */
   const ink = (t, at, y) => x.fillText(t, at + x.measureText(t).actualBoundingBoxLeft, y);
-  let y = S1 ? 316 : 212; x.font = F(S1 ? 44 : 38); x.fillStyle = 'rgba(255,255,255,.78)'; ink('My year in games', m, y);
+  let y = S1 ? 316 : 212; x.font = F(S1 ? 44 : 38); x.fillStyle = 'rgba(255,255,255,.78)'; ink('My year in games', m, y); drawName(x, myName(), m, y - (S1 ? 62 : 50), W - 2 * m, S1 ? 64 : 46, '#fff', 'left');
   y += S1 ? 240 : 178; x.font = F(S1 ? 270 : 196, 700); x.fillStyle = '#fff'; ink(String(d.y), m, y);
   /* every number has the same size, and the space between them is shared. A kind of game is a word, so it stands smaller, and a long one smaller still */
   y += S1 ? 176 : 130; const n = S1 ? 84 : 72, small = S1 ? 32 : 28, cells = [[d.h >= 1 ? nH(d.h) : '', 'hours'], [String(d.n), d.n == 1 ? 'game' : 'games'], d.fin.length ? [String(d.fin.length), 'finished'] : [d.unl ? d.unl.toLocaleString('en-US') : '', 'achievements'], [d.genre[0]?.[0] || '', 'top genre']].filter(z => z[0]).slice(0, 4).map(([a, b]) => ({ a, b, n: /^\d/.test(a) ? n : Math.round(n * .76) }));
@@ -167,7 +173,7 @@ async function keepBlob(c, name, say) { let b; try { b = await new Promise((ok, 
   if (!name) try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); return say('Copied. Paste it anywhere') } catch { return say('It could not be copied. Save it instead') }
   try { if (HOST) return void await HOST.keepPicture(name, b); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); say('Picture saved') } catch { say('The picture could not be saved') } }
 return {
-  tools: { load, urls, cut, nH, how, shut, keepBlob }, yearOf, years, note, dated: g => dated(g, past()), openYear: open, isOpen: () => !!box,
+  tools: { load, urls, cut, nH, how, shut, keepBlob, nameBox, nameFont, drawName, myName, typed }, yearOf, years, note, dated: g => dated(g, past()), openYear: open, isOpen: () => !!box,
   onProfile: () => { const y = years()[0]; return y ? entry(y, 1) : '' },
   onHome: () => { const y = season(); return y && years().includes(y) && !(X.S.wseen?.[y] && new Date().getMonth() == 0 && new Date().getDate() > 12) ? entry(y) : '' },
   A: { wrap(d) { open(d.id) } },

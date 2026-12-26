@@ -156,6 +156,40 @@ fn described(file: &Path, ids: Vec<u32>) -> Arc<HashMap<u32, Node>> {
     info
 }
 
+/// Whether a game's folder really has the game in it. A few settings or mods that were left behind are not a game, so a
+/// twentieth of the size Steam wrote down must be there. The count stops as soon as it is enough.
+fn holds(dir: &Path, size: u64) -> bool {
+    use std::io::ErrorKind::PermissionDenied;
+    let need = (size / 20).clamp(1, 500_000_000);
+    if std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) && !dir.exists() {
+        // a link to a folder on a drive that is not connected now
+        return true;
+    }
+    let mut sum = 0;
+    let mut todo = vec![(dir.to_path_buf(), 0)];
+    while let Some((d, deep)) = todo.pop() {
+        let l = match std::fs::read_dir(&d) {
+            Ok(l) => l,
+            // Windows may hide a folder from this app. That says nothing about the game
+            Err(e) if deep == 0 && e.kind() == PermissionDenied => return true,
+            Err(_) => continue,
+        };
+        for e in l.flatten() {
+            let m = if e.file_type().is_ok_and(|t| t.is_symlink()) { std::fs::metadata(e.path()) } else { e.metadata() };
+            let Ok(m) = m else { continue };
+            if m.is_file() {
+                sum += m.len();
+                if sum >= need {
+                    return true;
+                }
+            } else if m.is_dir() && deep < 8 {
+                todo.push((e.path(), deep + 1));
+            }
+        }
+    }
+    false
+}
+
 /// Installed games, and the ones this account played before that are not installed now.
 pub fn scan(root: &Path) -> Vec<Found> {
     let me = account(root);
@@ -179,8 +213,8 @@ pub fn scan(root: &Path) -> Vec<Found> {
             let Some(a) = n.get("AppState") else { continue };
             let id = a.num("appid") as u32;
             let dir = lib.join("steamapps/common").join(a.text("installdir"));
-            // bit 4 means every file is in place
-            if id == 0 || a.num("StateFlags") & 4 == 0 {
+            // bit 4 means every file is in place. The sheet can outlive the game, when its folder was removed by hand
+            if id == 0 || a.num("StateFlags") & 4 == 0 || !holds(&dir, a.num("SizeOnDisk")) {
                 continue;
             }
             out.insert(id, Found { name: a.text("name"), installed: true, path: tidy(&dir), size: a.num("SizeOnDisk"), last: a.num("LastPlayed"), ..Default::default() });
@@ -313,6 +347,9 @@ mod tests {
         t.put("steamapps/appmanifest_620.acf", "\"AppState\" { \"appid\" \"620\" \"name\" \"Portal 2\" \"StateFlags\" \"4\" \"installdir\" \"Portal 2\" \"SizeOnDisk\" \"12000000000\" \"LastPlayed\" \"5\" }");
         t.put("steamapps/appmanifest_228980.acf", "\"AppState\" { \"appid\" \"228980\" \"name\" \"Steamworks Common Redistributables\" \"StateFlags\" \"4\" \"installdir\" \"x\" }");
         t.put("steamapps/appmanifest_10.acf", "\"AppState\" { \"appid\" \"10\" \"name\" \"Half downloaded\" \"StateFlags\" \"1026\" \"installdir\" \"y\" }");
+        t.put("steamapps/common/Portal 2/portal2/pak01.vpk", "");
+        std::fs::File::options().write(true).open(t.0.join("steamapps/common/Portal 2/portal2/pak01.vpk")).unwrap().set_len(700_000_000).unwrap();
+        t.put("lib2/steamapps/common/Stardew Valley/game.exe", "x");
         t.put("lib2/steamapps/appmanifest_413150.acf", "\"AppState\" { \"appid\" \"413150\" \"name\" \"Stardew Valley\" \"StateFlags\" \"4\" \"installdir\" \"Stardew Valley\" }");
         t.put("userdata/2/config/localconfig.vdf", "\"UserLocalConfigStore\" { \"Software\" { \"valve\" { \"Steam\" { \"apps\" { \"620\" { \"LastPlayed\" \"1700000000\" \"Playtime\" \"1021\" } \"99\" { \"Playtime\" \"30\" } } } } } }");
         t.put("appcache/librarycache/620/abcd/library_600x900.jpg", "x");
@@ -331,6 +368,28 @@ mod tests {
         assert!(a[0].cover.ends_with("library_600x900.jpg"));
         assert!(a[1].path.contains("lib2"));
         assert_eq!(account(&t.0).unwrap().name, "Me");
+    }
+
+    #[test]
+    fn a_sheet_without_its_game_is_not_an_installed_game() {
+        let t = sample("left");
+        let sheet = |id: u32, dir: &str, size: u64| t.put(&format!("steamapps/appmanifest_{id}.acf"), format!("\"AppState\" {{ \"appid\" \"{id}\" \"name\" \"{dir}\" \"StateFlags\" \"4\" \"installdir\" \"{dir}\" \"SizeOnDisk\" \"{size}\" }}"));
+        sheet(1, "Gone", 5_000_000_000);
+        sheet(2, "Empty", 0);
+        std::fs::create_dir_all(t.0.join("steamapps/common/Empty/saves")).unwrap();
+        sheet(3, "Only settings", 5_000_000_000);
+        t.put("steamapps/common/Only settings/user/settings.ini", vec![b'x'; 9000]);
+        // played before, so it stays in the library as a game that is not installed
+        sheet(99, "Played", 1_000_000);
+        let a = scan(&t.0);
+        assert_eq!(a.iter().filter(|g| g.installed).map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Portal 2", "Stardew Valley"]);
+        assert!(!a.iter().any(|g| ["1", "2", "3"].contains(&g.id.as_str())));
+        assert!(a.iter().any(|g| g.id == "99" && !g.installed));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/not/connected", t.0.join("steamapps/common/Gone")).unwrap();
+            assert!(scan(&t.0).iter().any(|g| g.id == "1" && g.installed));
+        }
     }
 
     #[test]

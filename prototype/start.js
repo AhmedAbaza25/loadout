@@ -5,7 +5,7 @@ const { esc, ic, seg, mark, SRC, GIVES, LAUNCH, cover, games, hrsText, face, FAC
 const S = () => X.S, LOGO1 = 'M56.285 11.144L31.915 25.214A25.616 25.616 0 0 0 19.107 47.398L19.107 61.023A8.539 8.539 0 0 0 36.184 61.023L36.184 47.398A8.539 8.539 0 0 1 40.454 40.003L64.824 25.933A8.539 8.539 0 0 0 56.285 11.144Z', LOGO2 = 'M43.715 88.856L68.085 74.786A25.616 25.616 0 0 0 80.893 52.602L80.893 38.977A8.539 8.539 0 0 0 63.816 38.977L63.816 52.602A8.539 8.539 0 0 1 59.546 59.997L35.176 74.067A8.539 8.539 0 0 0 43.715 88.856Z';
 const SEEN = HOST ? HOST.here : ['steam', 'epic', 'xbox', 'ubisoft', 'ea'], LIST = HOST ? HOST.here : LAUNCH, STEPS = 6;
 let hi = null;
-const fresh = () => ({ pick: new Set(LIST.filter(k => SEEN.includes(k))), dirs: new Set, ok: new Set });
+const fresh = () => ({ pick: new Set(LIST.filter(k => SEEN.includes(k))), dirs: new Set, one: new Set, ok: new Set });
 const foot = (l, r) => `<div class="hif"><div>${l}</div><div class="row">${r}</div></div>`, back = '<button type="button" class="btn flat" data-a="hiback">Back</button>';
 const dots = n => `<div class="hid" role="img" aria-label="Step ${n + 1} of ${STEPS}">${Array.from({ length: STEPS }, (_, i) => `<i class="${i == n ? 'on' : i < n ? 'was' : ''}"></i>`).join('')}</div>`;
 
@@ -18,10 +18,19 @@ const launchers = () => {
  <div class="lns">${LIST.map(k => `<button type="button" class="lnc${hi.now == k ? ' run' : hi.ok.has(k) ? ' ok' : ''}" data-a="hi" data-id="${k}" aria-pressed="${hi.pick.has(k)}"${off}><span class="mt">${mark(k)}</span><strong>${SRC[k]}</strong><small>${GIVES[k]}</small><i class="tk">${hi.now == k ? '<i class="spin"></i>' : ic('check')}</i>${SEEN.includes(k) && !HOST ? '<em>On this PC</em>' : ''}</button>`).join('')}</div>
  ${foot(`${back}${LIST.length ? `<button type="button" class="btn flat" data-a="hiall"${off}>${all ? 'Clear all' : 'Select all'}</button>` : ''}`, LIST.length ? `<button type="button" class="btn" data-a="hiskip"${off}>Skip, I play local games</button><button type="button" class="btn hot" data-a="hinext"${n && !hi.run ? '' : ' disabled'}>${hi.run ? 'Connecting' : n > 1 ? `Connect ${n} launchers` : 'Connect'}</button>` : '<button type="button" class="btn hot" data-a="hiskip">Add my own games</button>')}`;
 };
-const folders = () => `<h1>Any games outside your launchers?</h1><p>Point to a folder, and each game inside is found by its name. Setup files count too.</p>
- <div class="pickf hdr">${Object.keys(X.SCAN).map(p => { const on = X.onDrive(p)?.on; return `<button type="button" data-a="hidir" data-id="${esc(p)}" aria-pressed="${hi.dirs.has(p)}"${on ? '' : ' disabled'}>${ic(on ? 'folder' : 'plugoff')}<span><strong>${esc(p)}</strong><small>${on ? `${X.SCAN[p].length} folders inside` : 'Its drive is not connected. Add it later.'}</small></span><i class="tk">${ic('check')}</i></button>` }).join('')}</div>
- ${HOST ? `<button type="button" class="btn" data-a="hipick" style="justify-self:center">${ic('folder')}Choose a folder</button>` : ''}
- ${foot(back, `<button type="button" class="btn${hi.dirs.size ? ' hot' : ''}" data-a="hinext">${hi.dirs.size ? `Add ${hi.dirs.size} folder${hi.dirs.size == 1 ? '' : 's'}` : 'Skip, no folders'}</button>`)}`;
+/* what a chosen folder holds, in the owner's words. A name that is not a sure match waits in Storage */
+const inside = p => {
+  const l = X.scanRows(p, '').filter(x => !x.odd), sure = l.filter(x => x.sure || x.here), set = sure.filter(x => x.inst == 'setup').length, g = sure.length - set, ask = l.length - sure.length;
+  return { art: sure.map(x => x.here || x.k?.own || x.k?.g || x.k && { id: x.k.id, t: x.k.t }).filter(Boolean).slice(0, 4), t: [g ? games(g) : '', set ? `${set} setup file${set == 1 ? '' : 's'}` : '', ask ? `${ask} name${ask == 1 ? '' : 's'} to check later` : ''].filter(Boolean).join(', ') || 'Nothing that looks like a game' };
+};
+const folders = () => {
+  const now = S().folders.map(f => f.path), l = [...new Set([...now, ...hi.dirs])], n = [...hi.dirs].filter(p => !now.includes(p)).length, one = [...hi.one].map(id => S().games.find(g => g.id == id)).filter(Boolean), any = l.length + one.length;
+  const way = (a, i, h, p) => `<button type="button" class="hway" data-a="${a}"><span class="med">${ic(i)}</span><span><strong>${h}</strong><small>${p}</small></span></button>`;
+  return `<h1>Any games outside your launchers?</h1><p>Games you installed yourself, or setup files you keep. Add one, add a whole folder, or do both.</p>
+ ${any ? `<ul class="hdr" aria-label="What you added">${one.map(g => `<li data-key="g${g.id}"><span class="hdc">${cover(g)}</span><span><strong dir="auto">${esc(g.t)}</strong><small>${g.inst == 'setup' ? 'One setup file' : 'One game'}, in your library</small></span><i class="tk on">${ic('check')}</i></li>`).join('')}${l.map(p => { const r = inside(p), was = now.includes(p); return `<li data-key="${esc(p)}"><span class="hdc">${r.art.map(g => cover(g)).join('') || ic('folder')}</span><span><strong dir="auto">${esc(p)}</strong><small>${was ? 'Already in Loadout. ' : ''}${r.t}</small></span>${was ? `<i class="tk on">${ic('check')}</i>` : `<button type="button" class="btn sq flat" data-a="hidrop" data-id="${esc(p)}" aria-label="Do not add ${esc(p)}" title="Do not add">${ic('x')}</button>`}</li>` }).join('')}</ul>` : ''}
+ <div class="hways${any ? ' more' : ''}">${way('hipick', 'folder', any ? 'Add a folder' : 'A folder of games', 'Loadout finds every game inside it')}${way('hione', 'file', any ? 'Add one game' : 'One game', 'Pick its .exe, its shortcut or its setup file')}</div>
+ ${foot(back, `<button type="button" class="btn${any ? ' hot' : ''}" data-a="hinext">${n ? `Add ${n == 1 ? 'this folder' : `${n} folders`}` : any ? 'Continue' : 'Skip, I have no local games'}</button>`)}`;
+};
 const look = () => { const m = S().me; return `<h1>Make it yours</h1><p>Your picture and the colour of the app.</p><div class="mee"><div class="bigf">${face()}</div><div class="stack">${seg('mstyle', FSTYLE, m.img ? '' : m.s, 'Style', ' type="button"')}<div class="fcs">${Object.entries(FACE).map(([k, t]) => `<button type="button" data-a="mchar" data-id="${k}" aria-pressed="${!m.img && m.c == k}" aria-label="${t}" title="${t}">${face({ ...m, img: '', c: k })}</button>`).join('')}</div><h2>App colour</h2>${accPick()}${m.img ? '' : `<h2>Colour behind your picture</h2>${backPick()}`}</div></div>${foot(back, '<button type="button" class="btn hot" data-a="hinext">Continue</button>')}` };
 /* what a person would otherwise find out only by opening Settings */
 const habits = () => {
@@ -76,7 +85,12 @@ const A = {
   hi(d) { hi.pick.has(d.id) ? hi.pick.delete(d.id) : hi.pick.add(d.id); open('start', { n: 1 }) },
   hiall() { hi.pick.size == LIST.length ? hi.pick.clear() : LIST.forEach(k => hi.pick.add(k)); open('start', { n: 1 }) },
   hiall0() { dlg.close(); go('home'); render() },
-  hidir(d) { hi.dirs.has(d.id) ? hi.dirs.delete(d.id) : hi.dirs.add(d.id); open('start', { n: 2 }) },
+  hidrop(d) { hi.dirs.delete(d.id); if (HOST && !S().folders.some(f => f.path == d.id)) delete X.SCAN[d.id]; open('start', { n: 2 }) },
+  /* the app opens the Windows folder window here (live.js). The preview has no folders to open, so it takes its samples one by one */
+  hipick() { const p = Object.keys(X.SCAN).find(p => X.onDrive(p)?.on && !hi.dirs.has(p) && !S().folders.some(f => f.path == p)); if (!p) return X.toast('In the app, this opens the folder window'); hi.dirs.add(p); open('start', { n: 2 }) },
+  /* the same file window and the same "Add this game" as in Library. Both lead back here (`back1`) */
+  hione() { X.A.add1({}) },
+  hiadd() { back1() },
   hiskip() { hi.pick.clear(); open('start', { n: 2 }) },
   hiback() { open('start', { n: Math.max(0, X.dk[1].n - 1) }) },
   hipass() { const c = S().conn; c.pass = c.pass ? 0 : 1; save(); render(1) }, hinone() { X.toast('In the app, this starts Loadout quietly with the computer') },
@@ -89,5 +103,7 @@ const A = {
   },
   tour() { at = 0; open('tour') }, tgo(d) { at = +d.id; open('tour') }, tto(d) { dlg.close(); d.id ? go(d.id) : X.A.find?.() }
 };
-return { D: { start, tour }, A, get hi() { return hi }, end() { if (hi) { hi = null; S().hi = 1; save() } }, keys(e) { const k = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (k && X.dk?.[0] == 'tour') { e.preventDefault(); at = Math.min(TOUR.length - 1, Math.max(0, at + k)); open('tour'); document.getElementById('to-' + at)?.focus() } } };
+/* a game was added by itself, or not: the first run goes on where it was */
+function back1(id) { if (id) hi.one.add(id); open('start', { n: 2 }) }
+return { D: { start, tour }, A, back1, get hi() { return hi }, end() { if (hi) { hi = null; S().hi = 1; save() } }, keys(e) { const k = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (k && X.dk?.[0] == 'tour') { e.preventDefault(); at = Math.min(TOUR.length - 1, Math.max(0, at + k)); open('tour'); document.getElementById('to-' + at)?.focus() } } };
 };

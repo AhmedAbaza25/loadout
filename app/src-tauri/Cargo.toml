@@ -1,6 +1,6 @@
 [package]
 name = "loadout"
-version = "0.3.11"
+version = "0.3.12"
 description = "Every game on this PC in one place"
 edition = "2021"
 license = "AGPL-3.0-only"

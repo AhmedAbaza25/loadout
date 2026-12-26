@@ -2,7 +2,7 @@
    Load after wrap.js and before app.js, which calls PLAYYEAR once. The numbers are the same ones as in wrap.js (`yearOf`).
    Nothing moves on without a press, and it ends in a table where the owner makes the card that they share. */
 const PLAYYEAR = X => {
-const { YEAR, esc, ic, cover, games, toast, save, title, pic, ach, unlocked } = X, { load, urls, cut, nH, how, keepBlob } = YEAR.tools;
+const { YEAR, esc, ic, cover, games, toast, save, title, pic, ach, unlocked } = X, { load, urls, cut, nH, how, keepBlob, nameBox, nameFont, drawName, myName, typed } = YEAR.tools;
 const still = matchMedia('(prefers-reduced-motion:reduce)'), MON = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '), LONG = 'January February March April May June July August September October November December'.split(' ');
 const HALF = ['M56.285 11.144L31.915 25.214A25.616 25.616 0 0 0 19.107 47.398L19.107 61.023A8.539 8.539 0 0 0 36.184 61.023L36.184 47.398A8.539 8.539 0 0 1 40.454 40.003L64.824 25.933A8.539 8.539 0 0 0 56.285 11.144Z', 'M43.715 88.856L68.085 74.786A25.616 25.616 0 0 0 80.893 52.602L80.893 38.977A8.539 8.539 0 0 0 63.816 38.977L63.816 52.602A8.539 8.539 0 0 1 59.546 59.997L35.176 74.067A8.539 8.539 0 0 0 43.715 88.856Z'];
 const logo = c => `<svg class="${c}" viewBox="0 0 100 100" aria-hidden="true"><path class="h1" d="${HALF[0]}"/><path class="h2" d="${HALF[1]}"/></svg>`;
@@ -16,7 +16,7 @@ const mix = (a, n) => a.map((x, i) => [(i * 7919 + n * 104729) % 997, x]).sort((
 const next = (t = 'Go on') => `<button class="ybtn" data-y="next">${t}${ic('next')}</button>`;
 function pages() {
   const out = [], put = (id, ground, html) => out.push({ id, ground, html }), top = d.rows, n = d.n, t = X.traits()[0];
-  put('open', 'hot', () => `<h1 class="yhuge">${d.y}</h1><p class="ylead">${d.over ? 'One year. Your games. Can you still remember it?' : 'Your year so far. How well do you know it?'}</p><button class="yhold" data-y="hold" aria-label="Open your year">${logo('')}<svg class="yring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="100"/></svg></button><p class="yhint">Hold to open</p>`);
+  put('open', 'hot', () => `<h1 class="yhuge">${d.y}</h1><p class="ylead">${d.over ? 'One year. Your games. Can you still remember it?' : 'Your year so far. How well do you know it?'}</p><button class="yhold" data-y="hold" aria-label="Open your year">${logo('')}<svg class="yring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47"/><circle class="arc" cx="50" cy="50" r="47" pathLength="100"/></svg></button><p class="yhint">Hold to open</p>`);
   if (d.h >= 3) { const max = Math.max(50, Math.ceil(d.h * 2.2 / 50) * 50); st.max = max; put('hours', 'ink', () => st.guess == null ? `<p class="ylead">How many hours did you play?</p><output class="yhuge" id="yg">${Math.round(max / 2)}</output><input class="yrange" type="range" min="0" max="${max}" value="${Math.round(max / 2)}" aria-label="Your guess, in hours"><button class="ybtn" data-y="guess">Lock it in</button>`
     : `<p class="ylead">${off(st.guess)}</p><b class="yhuge" data-to="${d.h}">${nH(d.h)}</b><p class="yunit">hours${d.about ? ', about' : ''}</p><div class="ycmp">${[['You said', st.guess], ['It was', d.h]].map(([a, v], i) => `<div class="${i ? 'on' : ''}"><span>${a}</span><i style="--w:${Math.max(2, v / Math.max(st.guess, d.h) * 100)}%"></i><b>${nH(v)}</b></div>`).join('')}</div>${next()}`) }
   put('games', 'paper', () => `<p class="ylead">Behind these tiles: every game you opened.</p><div class="ytiles${st.turn ? ' on' : ''}" style="--n:${Math.min(18, n)}">${top.slice(0, 18).map((r, i) => `<button data-y="tile" data-id="${i}" class="${st.turn || st.tiles?.has(i) ? 'on' : ''}" style="--i:${i}" aria-label="${st.turn || st.tiles?.has(i) ? esc(r.g.t) : `Tile ${i + 1}`}"><span>${logo('')}</span><span>${cover(r.g)}</span></button>`).join('')}</div>${st.turn ? `<p class="ybig"><b>${n}</b> game${n == 1 ? '' : 's'}${d.fresh > 0 && d.fresh < n ? `, ${d.fresh} of them new to you` : ''}</p>${next()}` : `<button class="ybtn" data-y="turn">Turn them all over</button>`}`);
@@ -30,7 +30,7 @@ function pages() {
 const off = g => { const x = Math.abs(g - d.h), p = x / Math.max(1, d.h); return p < .04 ? 'Spot on. Were you counting?' : p < .18 ? `So close. Only ${nH(x)} hours off.` : g < d.h ? `More than you think. ${nH(x)} hours more.` : `Less than you think. ${nH(x)} hours less.` };
 const KINDS = () => ({ year: 'My year', ...(d.rows.length > 2 ? { five: 'Most played' } : {}), ...(d.fin.length ? { done: 'Finished' } : {}), ...(X.traits()[0]?.w ? { type: 'Player type' } : {}) });
 const pick1 = (k, o, l) => `<div class="yopt"><span>${l}</span><div role="group" aria-label="${l}">${Object.entries(o).map(([v, n]) => `<button data-y="set" data-k="${k}" data-id="${v}" aria-pressed="${card[k] == v}">${n}</button>`).join('')}</div></div>`;
-const table = () => `<div class="ytable"><div class="ystand s-${card.shape}"><div class="ytilt"><canvas aria-label="Your card to share"></canvas><i></i></div></div><div class="yside"><div class="yhd"><h2>Make it yours</h2><button class="ybtn thin" data-y="mix">${ic('shuffle')}Surprise me</button></div>${pick1('kind', KINDS(), 'Card')}${pick1('ground', { hot: '<b class="g-hot"></b>Colour', ink: '<b class="g-ink"></b>Dark', paper: '<b class="g-paper"></b>Light' }, 'Ground')}${pick1('tex', { hooks: 'Hooks', slots: 'Slots', rings: 'Echo', none: 'Plain' }, 'Pattern')}${pick1('shape', { story: 'Story', post: 'Post' }, 'Shape')}<div class="yend"><button class="ybtn" data-y="keep">${ic('down')}Save picture</button><button class="ybtn thin" data-y="copy">Copy</button><button class="ybtn yfin" data-y="close">${ic('check')}Finish</button></div><p class="yfoot">Your name is not on it. Only your games are.</p><details><summary>How this was counted</summary><p>${how(d)}</p></details></div></div>`;
+const table = () => `<div class="ytable"><div class="ystand s-${card.shape}"><div class="ytilt"><canvas aria-label="Your card to share"></canvas><i></i></div></div><div class="yside"><div class="yhd"><h2>Make it yours</h2><button class="ybtn thin" data-y="mix">${ic('shuffle')}Surprise me</button></div>${pick1('kind', KINDS(), 'Card')}${pick1('ground', { hot: '<b class="g-hot"></b>Colour', ink: '<b class="g-ink"></b>Dark', paper: '<b class="g-paper"></b>Light' }, 'Ground')}${pick1('tex', { hooks: 'Hooks', slots: 'Slots', burst: 'Burst', none: 'Plain' }, 'Pattern')}${pick1('shape', { story: 'Story', post: 'Post' }, 'Shape')}${nameBox()}<div class="yend"><button class="ybtn" data-y="keep">${ic('down')}Save picture</button><button class="ybtn thin" data-y="copy">Copy</button><button class="ybtn yfin" data-y="close">${ic('check')}Finish</button></div><details><summary>How this was counted</summary><p>${how(d)}</p></details></div></div>`;
 
 /* ---------- the show ---------- */
 function open(y) {
@@ -39,7 +39,7 @@ function open(y) {
   box = document.createElement('div'); box.id = 'yr'; box.tabIndex = -1; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', `Your ${y} in games`);
   box.innerHTML = `<div class="ytop" data-tauri-drag-region><div class="yps">${list.map((_, i) => `<button data-y="to" data-id="${i}" aria-label="Part ${i + 1} of ${list.length}"></button>`).join('')}</div><button class="yx" data-y="close" >${ic('x')}Close</button></div>${logo('yhooks')}<div class="ystage" aria-live="polite"></div>`;
   document.body.append(box); document.body.classList.add('wrapping'); YEAR.tools.shut(1);
-  box.addEventListener('click', press); box.addEventListener('input', e => { if (e.target.type == 'range') { q('#yg').textContent = (+e.target.value).toLocaleString('en-US'); e.target.style.setProperty('--v', e.target.value / e.target.max * 100 + '%') } }); holding(); tilting();
+  box.addEventListener('click', press); box.addEventListener('input', e => { typed(e, () => q('.ytilt canvas') && draw()); if (e.target.type == 'range') { q('#yg').textContent = (+e.target.value).toLocaleString('en-US'); e.target.style.setProperty('--v', e.target.value / e.target.max * 100 + '%') } }); holding(); tilting();
   paint(1); box.focus({ preventScroll: true }); X.S.wseen = { ...(X.S.wseen || {}), [y]: 1 }; save();
 }
 function close(quiet) { if (!box) return; const b = box; box = null; cancelAnimationFrame(hold.f); document.body.classList.remove('wrapping', 'yink'); YEAR.tools.shut(0); if (quiet || still.matches) b.remove(); else b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).finished.finally(() => b.remove()); if (!quiet) { X.render(1); back?.isConnected && back.focus?.({ preventScroll: true }) } }
@@ -48,22 +48,27 @@ function paint(first) {
   q('.ystage').innerHTML = `<section class="ypg p-${p.id}${first ? ' in' : ''}">${p.html()}</section>`; qa('.yps button').forEach((b, i) => b.dataset.on = i < at ? 'past' : i == at ? 'now' : '');
   if (p.id == 'card') draw(); if (first) qa('[data-to]').forEach(roll);
 }
-/* the two halves come from their corners, close into the logo while the ground changes under them, and open again */
+/* the two halves come from their corners and close into the logo. The next ground opens from its middle, and the logo turns to the new
+   colour exactly at that edge, because the ground carries a logo of its own */
 function go(i) {
   if (i < 0 || i >= list.length || i == at || busy) return; if (still.matches) { at = i; return paint(1) }
-  busy = 1; const g = list[i].ground, w = document.createElement('div'); w.className = 'ywipe'; w.dataset.g = g; box.insertBefore(w, q('.yhooks')); box.classList.add('shutting');
+  busy = 1; const g = list[i].ground, w = document.createElement('div'); w.className = 'ywipe'; w.dataset.g = g; w.innerHTML = logo('yhooks'); q('.yhooks').after(w); box.classList.add('shutting');
   q('.ypg').animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: .94 }], { duration: 260, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
-  const a = w.animate([{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)' }], { duration: 520, delay: 300, easing: 'cubic-bezier(.7,0,.2,1)', fill: 'both' });
+  const a = w.animate([{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)' }], { duration: 500, delay: 380, easing: 'cubic-bezier(.6,0,.2,1)', fill: 'both' });
   a.finished.then(() => { if (!box) return; at = i; paint(1); w.remove(); box.classList.remove('shutting'); busy = 0; if (!box.contains(document.activeElement)) box.focus({ preventScroll: true }) }, () => {});
 }
 /* the same page with its answer: only what is new moves */
 const again = () => { paint(); const f = q('.ybtn'); f?.focus({ preventScroll: true }) };
 function roll(e) { if (still.matches) return; const to = +e.dataset.to, t0 = performance.now(), f = n => { if (!e.isConnected) return; const t = Math.min(1, (n - t0) / 1300), v = to * (1 - (1 - t) ** 4); e.textContent = t < 1 ? Math.round(v).toLocaleString('en-US') : nH(to); if (t < 1) requestAnimationFrame(f) }; requestAnimationFrame(f) }
-/* press and keep pressing: the ring fills and the halves come apart. A key or a screen reader opens it at once */
-const hold = { t: 0, f: 0 };
+/* press and keep pressing: the arc that goes round grows until it closes the ring, and the halves come apart with it. Let go, and both
+   run back the same way. A key or a screen reader opens it at once */
+const hold = { t: 0, f: 0, v: 0 };
 function holding() {
-  const step = () => { const b = q('.yhold'); if (!b) return; const v = Math.min(1, (performance.now() - hold.t) / 750); b.style.setProperty('--v', v); if (v >= 1) { hold.t = 0; return go(1) } hold.f = requestAnimationFrame(step) }, stop = () => { if (!hold.t) return; hold.t = 0; cancelAnimationFrame(hold.f); q('.yhold')?.style.setProperty('--v', 0); const h = q('.yhint'); if (h) h.textContent = 'Keep holding' };
-  box.addEventListener('pointerdown', e => { if (!e.button && e.target.closest('.yhold')) { hold.t = performance.now(); step() } }); for (const k of ['pointerup', 'pointercancel', 'pointerleave']) box.addEventListener(k, stop); box.addEventListener('contextmenu', e => e.preventDefault());
+  const step = now => {
+    const b = q('.yhold'); if (!b) return hold.v = hold.t = 0; const dt = Math.min(50, now - hold.at); hold.at = now; hold.v = Math.max(0, Math.min(1, hold.v + dt / (hold.t ? 800 : -320))); b.style.setProperty('--v', hold.v * hold.v * (3 - 2 * hold.v));
+    if (hold.v >= 1) { hold.t = hold.v = 0; b.classList.add('full'); return go(1) } if (hold.v || hold.t) hold.f = requestAnimationFrame(step); else b.classList.remove('held');
+  }, stop = () => { if (!hold.t) return; hold.t = 0; const h = q('.yhint'); if (h) h.textContent = 'Keep holding' };
+  box.addEventListener('pointerdown', e => { if (!e.button && e.target.closest('.yhold')) { hold.t = 1; hold.at = performance.now(); cancelAnimationFrame(hold.f); q('.yhold').classList.add('held'); hold.f = requestAnimationFrame(step) } }); for (const k of ['pointerup', 'pointercancel', 'pointerleave']) box.addEventListener(k, stop); box.addEventListener('contextmenu', e => e.preventDefault());
 }
 /* the card leans to the pointer and catches the light */
 function tilting() {
@@ -79,13 +84,13 @@ function press(e) {
   else if (k == 'pick') { st.pick = id; again() } else if (k == 'mon') { st.mon = id; paint(); q(`[data-y=mon][data-id="${id}"]`)?.focus({ preventScroll: true }) }
   else if (k == 'deal') { const c = q(`.yplace:nth-child(${(st.deal || 0) + 1}) .ycard`); st.deal = (st.deal || 0) + 1; c?.classList.add('on'); b.disabled = true; setTimeout(() => list[at]?.id == 'done' && box && again(), still.matches ? 0 : 480) }
   else if (k == 'set') { card[b.dataset.k] = b.dataset.id; qa(`[data-k=${b.dataset.k}]`).forEach(x => x.setAttribute('aria-pressed', x == b)); q('.ystand').className = 'ystand s-' + card.shape; flip() }
-  else if (k == 'mix') { const r = o => { const a = Object.keys(o); return a[Math.random() * a.length | 0] }, was = JSON.stringify(card); do { card.kind = r(KINDS()); card.ground = r({ hot: 1, ink: 1, paper: 1 }); card.tex = r({ hooks: 1, slots: 1, rings: 1 }) } while (JSON.stringify(card) == was); qa('[data-y=set]').forEach(x => x.setAttribute('aria-pressed', card[x.dataset.k] == x.dataset.id)); flip() }
+  else if (k == 'mix') { const r = o => { const a = Object.keys(o); return a[Math.random() * a.length | 0] }, was = JSON.stringify(card); do { card.kind = r(KINDS()); card.ground = r({ hot: 1, ink: 1, paper: 1 }); card.tex = r({ hooks: 1, slots: 1, burst: 1 }) } while (JSON.stringify(card) == was); qa('[data-y=set]').forEach(x => x.setAttribute('aria-pressed', card[x.dataset.k] == x.dataset.id)); flip() }
   else if (k == 'keep') keepBlob(q('canvas'), `Loadout ${d.y} ${KINDS()[card.kind].toLowerCase()}${card.shape == 'post' ? ' post' : ''}.png`, note); else if (k == 'copy') keepBlob(q('canvas'), '', note);
 }
 function flip() { const t = q('.ytilt'); if (still.matches) return draw(); t.animate([{ rotate: 'y 0deg' }, { rotate: 'y 90deg' }], { duration: 150, easing: 'ease-in' }).finished.then(async () => { await draw(); t.animate([{ rotate: 'y -90deg' }, { rotate: 'y 0deg' }], { duration: 230, easing: 'cubic-bezier(.2,.8,.2,1)' }) }, () => {}) }
 function note(t) { q('.ynote')?.remove(); if (!box) return toast(t); const e = document.createElement('p'); e.className = 'ynote'; e.setAttribute('role', 'status'); e.textContent = t; box.append(e); setTimeout(() => e.remove(), 3000) }
 document.addEventListener('keydown', e => {
-  if (!box) return; const t = e.target, step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!box) return; if (e.target.matches?.('[data-name]') && !/^(Escape|Tab)$/.test(e.key)) return e.stopPropagation(); const t = e.target, step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (e.key == 'Escape') close(); else if (step && t.type != 'range') go(at + step);
   else if (e.key == 'Tab') { const f = qa('button:not([disabled]),input,summary').filter(x => x.offsetWidth), i = f.indexOf(document.activeElement); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus() } else return;
   e.preventDefault(); e.stopPropagation();
@@ -98,12 +103,12 @@ async function draw() {
   const c = q('.ytilt canvas'), my = ++turn; if (!c) return; const W = 1080, H = card.shape == 'story' ? 1920 : 1350, tall = H == 1920, cs = getComputedStyle(document.documentElement), hot = cs.getPropertyValue('--hot').trim() || '#c6ff00', hotink = cs.getPropertyValue('--hotink').trim() || '#0b0c0d';
   const G = { hot: { bg: hot, fg: /^#/.test(hotink) ? hotink : '#0b0c0d', pop: '#ffffff', mark: '#0b0c0d' }, ink: { bg: '#0b0c0d', fg: '#f3f4ee', pop: hot, mark: hot }, paper: { bg: '#f1f2ea', fg: '#0b0c0d', pop: '#0b0c0d', mark: '#0b0c0d' } }[card.ground];
   const rows = card.kind == 'done' ? d.fin : d.rows, pics = await Promise.all(rows.slice(0, 9).map(r => art(r.g))), wide = await Promise.all(d.rows.slice(0, 2).map(r => art(r.g, 1)));
-  await Promise.all(['500', '600', '700'].map(w => document.fonts?.load?.(w + ' 40px "Instrument Sans"'))).catch(() => {}); if (!box || my != turn || !c.isConnected) return;
+  await Promise.all(['500', '600', '700'].map(w => document.fonts?.load?.(w + ' 40px "Instrument Sans"'))).catch(() => {}); await nameFont(myName()); if (!box || my != turn || !c.isConnected) return;
   c.width = W; c.height = H; const x = c.getContext('2d'), m = 76, F = (n, w = 600) => x.font = `${w} ${n}px ${SANS}`, half = HALF.map(p => new Path2D(p)), a = (v, o) => { x.globalAlpha = o; v(); x.globalAlpha = 1 };
   const text = (t, X0, Y, n, w = 600, col = G.fg, al = 'left') => { F(n, w); x.fillStyle = col; x.textAlign = al; x.fillText(t, X0, Y); x.textAlign = 'left' }, fit = (t, w) => { if (x.measureText(t).width <= w) return t; while (t.length > 1 && x.measureText(t + '…').width > w) t = t.slice(0, -1); return t.trim() + '…' }, size = (t, w, max, wt = 700) => { let n = max; do F(n, wt); while (x.measureText(t).width > w && (n -= 4) > 30); return n };
   x.textBaseline = 'alphabetic'; x.fillStyle = G.bg; x.fillRect(0, 0, W, H); pattern(x, W, H, G, half);
   /* the mark and the word on top, the year across from it */
-  x.save(); x.translate(m, 70); x.scale(.62, .62); x.translate(-31, -32); document.querySelectorAll('.brand svg path').forEach(p => { x.fillStyle = /hot/.test(p.getAttribute('fill') || '') ? G.mark : G.fg; x.fill(new Path2D(p.getAttribute('d'))) }); x.restore(); text(String(d.y), W - m, 117, 50, 700, G.fg, 'right');
+  x.save(); x.translate(m, 70); x.scale(.62, .62); x.translate(-31, -32); document.querySelectorAll('.brand svg path').forEach(p => { x.fillStyle = /hot/.test(p.getAttribute('fill') || '') ? G.mark : G.fg; x.fill(new Path2D(p.getAttribute('d'))) }); x.restore(); text(String(d.y), W - m, 117, 50, 700, G.fg, 'right'); drawName(x, myName(), W / 2 + 60, 115, 440, 44, G.fg, 'center');
   const box1 = (im, X0, Y, w, h, r, k = 0) => { x.save(); x.translate(X0 + w / 2, Y + h / 2); x.rotate(k); x.beginPath(); x.roundRect(-w / 2, -h / 2, w, h, r); x.shadowColor = 'rgba(0,0,0,.34)'; x.shadowBlur = 40; x.shadowOffsetY = 18; x.fillStyle = '#1b1f20'; x.fill(); x.shadowColor = 'transparent'; x.clip(); if (im) cut(x, im, -w / 2, -h / 2, w, h); x.restore() };
   /* the logo as two windows: the most played game in one, the second in the other */
   const windows = (cx, cy, s) => half.forEach((p, i) => { x.save(); x.translate(cx - s / 2, cy - s / 2); x.scale(s / 100, s / 100); x.fillStyle = G.fg; x.fill(p); x.clip(p); const im = wide[i] || pics[i] || wide[0] || pics[0], b = i ? [30, 29, 52, 62] : [18, 9, 52, 61]; if (im) cut(x, im, ...b); x.restore() });
@@ -130,7 +135,8 @@ function pattern(x, W, H, G, half) {
   x.save(); x.fillStyle = x.strokeStyle = G.fg; x.globalAlpha = card.ground == 'ink' ? .075 : .085;
   if (card.tex == 'hooks') { const s = 150; for (let r = -1, y = -60; y < H + s; y += s * .86, r++) for (let X0 = r % 2 ? -s : -s / 2; X0 < W + s; X0 += s) { x.save(); x.translate(X0, y); x.scale(s / 100, s / 100); x.fill(half[(r + Math.round(X0 / s) + 40) % 2]); x.restore() } }
   else if (card.tex == 'slots') { for (let r = 0, y = -20; y < H + 60; y += 118, r++) for (let X0 = -80 + r % 3 * 44; X0 < W + 60; X0 += 132) { x.save(); x.translate(X0, y); x.transform(1, 0, -.35, 1, 0, 0); x.beginPath(); x.roundRect(0, 0, 44, 96, 14); x.fill(); x.restore() } }
-  else if (card.tex == 'rings') { x.lineJoin = x.lineCap = 'round'; for (let s = 500; s < 4200; s += 230) { x.save(); x.translate(W / 2 - s / 2, H * .36 - s / 2); x.scale(s / 100, s / 100); x.lineWidth = 3400 / s; half.forEach(p => x.stroke(p)); x.restore() } }
+  /* slots thrown out from the middle: longer and wider the further they are, and each ring stands between the rays of the one before */
+  else if (card.tex == 'burst') { const n = 22; x.translate(W / 2, H * .36); for (let r = 150, k = 0; r < 1700; k++) { const w = r * .088, h = r * .3; for (let i = 0; i < n; i++) { x.save(); x.rotate((i + k % 2 / 2) / n * 6.2832); x.beginPath(); x.roundRect(-w / 2, -r - h, w, h, w / 2); x.fill(); x.restore() } r += h * .82 } }
   x.restore();
 }
 /* a little paper in the colour, so a flat ground does not look like a screen */

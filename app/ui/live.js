@@ -556,7 +556,7 @@ const HOST = (() => {
   /* Steam lets a PC ask about 200 times in 5 minutes and then refuses its whole store, the sign-in window too. The wait after a refusal is in net.rs */
   /* ---------- a slow, polite line of details to read. 1 is what the owner looks at now, 3 can wait ---------- */
   // a page that Steam would not send again keeps its old date, so when it was last asked is kept apart. Without it the same page is asked for without end
-  const queue = new Map, tried = {}; let busyQ = 0, hold = 0;
+  const queue = new Map, tried = {}; let busyQ = 0, hold = 0, nowK = '';
   function want(k, rank = 2, age = 7 * DAY) { if (!/^s\d+$/.test(k) || (seen[k] && Date.now() - seen[k] < age) || (age && Date.now() - (tried[k] || 0) < 6e5)) return; const o = queue.get(k); if (!o || o.rank > rank) queue.set(k, { rank, age }); work() }
   async function work() {
     if (busyQ) return; busyQ = 1; let done = 0;
@@ -565,10 +565,10 @@ const HOST = (() => {
       const [k, { rank, age }] = [...queue].reduce((a, b) => b[1].rank < a[1].rank ? b : a);
       if (hold > Date.now()) await sleep(Math.min(5000, hold - Date.now()));
       if (hold > Date.now()) continue;
-      queue.delete(k);
+      queue.delete(k); nowK = k;
       try { const asked = await details(k, Math.round(age / 1000)); if (rank < 2 || !queue.size) draw(asked ? 500 : 900); else lazy(); if (asked) await sleep(2200) } catch (e) { hold = Date.now() + 6e4; if (!navigator.onLine) break; if (e != 'gone') queue.set(k, { rank: 3, age }) }
     }
-    busyQ = 0; jobEnd('details');
+    busyQ = 0; nowK = ''; jobEnd('details');
   }
   addEventListener('online', () => { hold = 0; bad.clear(); work(); refresh() });
 
@@ -888,9 +888,10 @@ const HOST = (() => {
     return ix.m.get(g.id) || g.app && ix.m.get('s' + g.app) || g.t && ix.m.get('n:' + norm(g.t));
   }
   /* a Game Pass or Epic page borrows the trailer and the genres of the same game on Steam */
+  const twins = new Set, needing = g => { const k = keyOf(g), wait = x => live() && navigator.onLine && hold < Date.now() && (queue.has(x) || nowK == x); return twins.has(g.id) || wait(/^s\d+$/.test(k) ? k : g.app0 || '') };
   async function twin(g) {
-    if (/^s\d+$/.test(keyOf(g)) || g.app0 !== undefined) return; g.app0 = '';
-    const t = (await find1(g.t))[0]; if (t?.s == 1) { g.app0 = t.g.id; if (!g.tags?.length) g.tags = t.g.tags; assets([t.g.id]); want(t.g.id, 1) }
+    if (/^s\d+$/.test(keyOf(g)) || g.app0 !== undefined) return; g.app0 = ''; twins.add(g.id);
+    const t = (await find1(g.t).catch(() => []).finally(() => twins.delete(g.id)))[0]; if (t?.s == 1) { g.app0 = t.g.id; if (!g.tags?.length) g.tags = t.g.tags; assets([t.g.id]); want(t.g.id, 1) }
   }
   const extra = id => more[id] || S?.()?.shop?.[id];
 
@@ -1147,9 +1148,23 @@ const HOST = (() => {
     const have = new Set; eachCopy(c => { if (c.src == 'steam') have.add(String(c.ref)) });
     const ids = l.owned.map(String).filter(x => !have.has(x)); await assets(ids.map(x => 's' + x), 1);
     const add = ids.filter(x => kinds['s' + x] === 0 && names1['s' + x]).map(id => ({ src: 'steam', id, name: names1['s' + id], installed: false, path: '', size: 0, launch: `steam://rungameid/${id}`, minutes: null, last: 0, tags: [], dev: '', year: 0, meta: 0 }));
-    const n = bring(add, []); await takeWish(l.wish); wishState = 'ok';
+    const n = bring(add, []); await leftSteam(l.owned).catch(() => {}); await takeWish(l.wish); wishState = 'ok';
     if (n) { feature(); linkPass(); later() } app.sync(); app.save(); targets(); draw(0);
     return { n, wish: l.wish.length };
+  }
+  /* A game that Steam no longer lists for the account was refunded, or somebody shared it. It is never offered for install, and one that was
+     hardly played is archived too. Nothing about it is deleted, and it comes back by itself when Steam lists it again. The list has to look
+     whole first: it must know most of the games that are installed here, and not be much shorter than last time */
+  async function leftSteam(owned) {
+    const s = S(), has = new Set(owned.map(String)), only = s.games.filter(g => app.copies(g).every(c => c.src == 'steam'));
+    for (const g of s.games) if (g.left && (!only.includes(g) || g.inst == 'installed' || has.has(String(g.ref)))) { if (g.stat == 'archived') g.stat = g.left.stat; delete g.left }
+    const who = account?.id || '', was = s.told.owned0?.[who] || 0, out = only.filter(g => !has.has(String(g.ref)));
+    if (!has.size || has.size < was / 2) return; s.told.owned0 = { ...(s.told.owned0 || {}), [who]: has.size };
+    const miss = out.filter(g => g.inst != 'installed' && !g.keep && !g.left), paid = g => INFO['s' + g.ref] && !INFO['s' + g.ref][13] && !g.tool; if (!miss.length) return;
+    await assets(miss.map(g => 's' + g.ref), 1);
+    const here = only.filter(g => g.inst == 'installed' && paid(g)), known = only.filter(paid);
+    if (here.filter(g => has.has(String(g.ref))).length < here.length * .8 || known.filter(g => has.has(String(g.ref))).length < known.length * .6) return;
+    for (const g of miss) if (paid(g)) { g.left = { stat: g.stat }; if (g.hrs <= 3 && !/done|archived/.test(g.stat) && !g.rate) g.stat = 'archived' }
   }
   /* a game on the wishlist is remembered whole, so it still shows when it is on no list today */
   function shopEntry(id) {
@@ -1449,7 +1464,7 @@ const HOST = (() => {
       async opendir(d) { try { await run('open_folder', { path: a.copies(a.game(d.g))[+d.id].path }) } catch (e) { tell(e) } },
       unin(d) { remove([a.game(d.id)]) }, rmcopy(d) { remove([a.copies(a.game(d.g))[+d.id]]) },
       free(d) { a.S.games.some(g => g.inst == 'installed' && a.drv(g.drive)?.on) ? free0(d) : a.toast('No installed games to look at yet') },
-      folder(d) { picked(d.id) }, refile(d) { picked(d.id) }, add1(d) { if (a.dlg.open) a.dlg.close(); picked('', d?.id) }, addf: addDir,
+      folder(d) { picked(d.id) }, refile(d) { picked(d.id) }, add1(d) { if (a.dlg.open && !a.hi) a.dlg.close(); picked('', d?.id) }, addf: addDir,
       async scanf(d) { try { if (await cover('Reading ' + d.id, at => lookIn(d.id, { at, row() {} }), n => `${n} read`, 1) == null) return; a.open('found', { dir: d.id, kind: a.S.folders.find(f => f.path == d.id)?.kind }) } catch (e) { tell(e) } },
       rescan() { check(1) }, async relink(d) { await connect(d.id); if (signed(d.id)) { signed(d.id).full = 0; readStore(d.id) } a.toast(`${a.SRC[d.id]} is up to date`) }, async linkall() { const l = connected(), n = a.S.games.length; await cover('Updating your launchers', async at => { for (const [i, k] of l.entries()) { at((i + .4) / l.length, a.SRC[k]); await readAll([k]) } return a.S.games.length - n }, n => n > 0 ? `${a.games(n)} added` : 'Up to date'); a.render(1) },
       async conn(d) {
@@ -1507,7 +1522,7 @@ const HOST = (() => {
 
   return {
     state: null, accent: null, here, known, pc: null, money, moved: () => moved(), lookup, chosen: g => remember(g), again: (id, p) => again(id, p).catch(e => app.toast(String(e))), watching: () => targets(), rescan: () => reread(connected()).catch(() => {}),
-    best, snap: g => g.snap || '', widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: keep, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
+    best, needing, snap: g => g.snap || '', widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: keep, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
     /* starting over also signs out everywhere, and lets go of what the accounts and the past gave */
     restart(was) {
       if (was?.told?.steamIn) run('steam_forget').catch(() => {}); for (const k of WITH) if (was?.told?.in?.[k]) run('store_forget', { store: k }).catch(() => {});
@@ -1523,7 +1538,7 @@ const HOST = (() => {
       };
       const p = boot.pc; tagName = Object.fromEntries(boot.tags); version = boot.version; isHere(boot.here);
       this.state = boot.state ? JSON.parse(boot.state) : null; if (this.state?.fx?.rates) Object.assign(FX, this.state.fx); this.accent = boot.accent;
-      this.pc = { cpu: [p.cpu.replace(/\((R|TM)\)/gi, '').replace(/ (CPU )?@.*| \d+-Core Processor| Processor|\d+th Gen /g, '').trim() || 'Unknown processor', SCORE.cpu(p.cpu)], gpu: [p.gpu.replace(/\((R|TM)\)/gi, '').trim() || 'Unknown graphics card', SCORE.gpu(p.gpu)], vram: p.vram, ram: p.ram, scr: boot.screen };
+      this.pc = { cpu: [p.cpu.replace(/\((R|TM)\)/gi, '').replace(/ (CPU )?@.*| \d+-Core Processor| Processor|\d+th Gen /g, '').trim() || 'Unknown processor', SCORE.cpu(p.cpu)], gpu: [p.gpu.replace(/\((R|TM)\)/gi, '').trim() || 'Unknown graphics card', SCORE.gpu(p.gpu)], vram: p.vram, ram: p.ram, scr: boot.screen, scrs: boot.screens };
       for (const [k, f] of await facts.all()) { if (k[0] == '_') { kept[k] = f; continue } if (f.info) INFO[k] = f.info; if (f.info && f.info.length < 16) f.at = 0; if (f.ach) ACH[k] = f.ach; if (f.req !== undefined) REQ[k] = f.req; if (f.art) ART[k] = f.art; seen[k] = f.at; listed[k] = f.lat }
     },
   };
@@ -1535,7 +1550,7 @@ const HOST = (() => {
     await HOST.start();
     if (sessionStorage.getItem('loadout-open') || !(HOST.state?.ui?.splash ?? 1)) document.getElementById('splash')?.remove();
     sessionStorage.setItem('loadout-open', 1);
-    for (const f of ['gem.js', 'widget-view.js', 'series.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'story.js', 'start.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s) });
+    for (const f of ['gem.js', 'widget-view.js', 'series.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'story.js', 'start.js', 'whatif.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s) });
   } catch (e) {
     document.getElementById('splash')?.remove();
     const p = document.createElement('p'); p.style.cssText = 'padding:40px;font:16px sans-serif'; p.textContent = 'Loadout could not start: ' + (e?.message || e); document.body.append(p);

@@ -10,7 +10,7 @@ const scroll=async(p,y)=>{await p.mouse.move(200,500);await p.mouse.wheel(0,y);a
 const jobs=[
 async()=>{const p=await page(1600,1000,1.5);await open(p,'home');await p.screenshot(f('home'));await p.locator('#plan').screenshot(f('plan'))},
 async()=>{const p=await page(1600,1000,1.5);await open(p,'library');await scroll(p,330);await p.screenshot(f('library'))},
-async()=>{const p=await page(1600,1000,1.5);await open(p,'game-eldenring');await p.screenshot(f('game'));await p.click('text=On this PC');await p.waitForTimeout(1200);await p.locator('.fit').first().screenshot(f('runs'))},
+async()=>{const p=await page(1600,1000,1.5);await open(p,'game-eldenring');await p.screenshot(f('game'));await p.click('text=On this PC');await p.waitForTimeout(1200);/* the other screens would be cut in half */await p.evaluate(()=>{const f=document.querySelector('.fit'),e=[...f.querySelectorAll('*')].find(x=>x.firstChild?.nodeType==3&&x.textContent.trim()=='Somewhere else');if(!e)return;let k=e;while(k.parentElement!=f&&k.parentElement.children.length<2)k=k.parentElement;k.nextElementSibling?.remove();k.remove()});await p.locator('.fit').first().screenshot(f('runs'))},
 async()=>{const p=await page(700,900,2);await open(p,'game-eldenring');await p.locator('.achs').first().screenshot(f('achievements'))},
 async()=>{const p=await page(420,780,2);await open(p,'home');await p.screenshot(f('home-phone'));await p.setViewportSize({width:420,height:1900});await p.waitForTimeout(600);await p.locator('#plan').screenshot(f('plan-phone'))},
 async()=>{const p=await page(420,780,2);await open(p,'library');await scroll(p,300);await p.screenshot(f('library-phone'))},
