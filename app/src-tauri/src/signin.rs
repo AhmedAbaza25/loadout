@@ -24,7 +24,9 @@ enum Store {
 use Store::*;
 
 const UBI_APP: &str = "f68a4bb5-608a-4ff2-8123-be8ef797e0a6";
-const XBOX_LOGIN: &str = "https://www.xbox.com/auth/msa?action=logIn&returnUrl=https%3A%2F%2Fwww.xbox.com%2Fen-US%2F&ru=https%3A%2F%2Fwww.xbox.com%2Fen-US%2F";
+/// Microsoft's own sign-in for Xbox. It ends on a bare page of theirs whose address carries the ticket, so it is known when it ended.
+const XBOX_LOGIN: &str = "https://login.live.com/oauth20_authorize.srf?client_id=000000004C12AE6F&redirect_uri=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf&response_type=token&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL";
+const XBOX_QUIET: &str = "https://login.live.com/oauth20_authorize.srf?client_id=000000004C12AE6F&redirect_uri=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf&response_type=token&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL&prompt=none";
 const EA_TOKEN: &str = "/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest&prompt=none";
 
 impl Store {
@@ -72,8 +74,8 @@ impl Store {
             Epic => "https://store.epicgames.com/en-US/",
             Ea => "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest&prompt=none",
             Ubisoft => "https://connect.ubisoft.com/sdk.html",
-            // Xbox lets a known owner through this same page without a question
-            Xbox => XBOX_LOGIN,
+            // the same page, which answers at once and never asks
+            Xbox => XBOX_QUIET,
         }
     }
     /// The one address whose page may answer.
@@ -83,7 +85,7 @@ impl Store {
             Epic => "https://store.epicgames.com",
             Ea => "https://accounts.ea.com",
             Ubisoft => "https://connect.ubisoft.com",
-            Xbox => "https://www.xbox.com",
+            Xbox => "https://login.live.com",
         }
     }
     fn sites(self) -> &'static [&'static str] {
@@ -250,12 +252,8 @@ fn who(s: Store, w: &WebviewWindow) -> Option<Session> {
         Gog => gog_session(&page(w, s.origin(), &GET.replace("U,", "'https://menu.gog.com/v1/account/basic',"))?),
         Ea => ea_session(&page(w, s.origin(), &GET.replace("U,", &format!("'{EA_TOKEN}',")))?),
         Ubisoft => ubi_session(&page(w, s.origin(), "return localStorage.getItem('PRODloginData')||''")?),
-        Xbox => {
-            // the site keeps its ticket in a cookie, and newer pages keep it in their own storage
-            let mut all: Vec<Session> = w.cookies_for_url("https://www.xbox.com/".parse().ok()?).ok()?.iter().filter(|c| xbox_cookie(c.name())).filter_map(|c| xbox_ticket(&serde_json::from_str(&unescape(c.value())).ok()?)).collect();
-            all.extend(page(w, s.origin(), XBOX_KEPT).and_then(|t| serde_json::from_str::<Vec<Value>>(&t).ok()).into_iter().flatten().filter_map(|v| xbox_ticket(&v)));
-            all.into_iter().find_map(xbox_known)
-        }
+        // it answers with an address, and `enter` reads that
+        Xbox => None,
         Epic => {
             page(w, s.origin(), "return document.readyState=='loading'?'':'yes'")?;
             let c = w.cookies_for_url(s.quiet().parse().ok()?).ok()?;
@@ -297,10 +295,10 @@ fn enter(app: &AppHandle, s: Store, visible: bool) -> Result<Option<(WebviewWind
         say(app, s, "wait", 0);
     }
     let end = Instant::now() + Duration::from_secs(if visible { 600 } else { 25 });
-    let (mut found, mut resumed, mut turn) = (None, false, 0);
+    let (mut found, mut resumed, mut turn, mut wiped) = (None, false, 0, 0);
     // when the store let the owner in, and its page still has to load
     let mut let_in: Option<Instant> = None;
-    let step = Duration::from_millis(if s == Epic { 400 } else { 1500 });
+    let step = Duration::from_millis(if matches!(s, Epic | Xbox) { 400 } else { 1500 });
     while Instant::now() < end && app.get_webview_window(label).is_some() {
         std::thread::sleep(step);
         turn += 1;
@@ -316,6 +314,45 @@ fn enter(app: &AppHandle, s: Store, visible: bool) -> Result<Option<(WebviewWind
             });
             if at.elapsed() > Duration::from_secs(45) && !w.is_visible().unwrap_or(true) {
                 let _ = w.show();
+            }
+        }
+        if s == Xbox {
+            match xbox_end(&w) {
+                Some(Ended::Ticket(ticket)) => {
+                    let _ = w.hide();
+                    match xbox_enter(&ticket) {
+                        Ok(f) => found = Some(f),
+                        Err(e) => {
+                            note(s, &e);
+                            let _ = w.destroy();
+                            return Err(e);
+                        }
+                    }
+                    break;
+                }
+                Some(Ended::No(why)) => {
+                    // "access_denied" is the owner saying no. Anything else is worth telling
+                    if visible {
+                        note(s, &why);
+                        if why != "access_denied" {
+                            let _ = w.destroy();
+                            return Err(format!("Microsoft did not finish the sign-in ({why})"));
+                        }
+                    }
+                    break;
+                }
+                // Microsoft wipes the address after a few seconds. Asked again, it answers at once
+                Some(Ended::Wiped) if wiped < 3 => {
+                    wiped += 1;
+                    let to = if visible { s.login() } else { s.quiet().into() };
+                    let _ = w.navigate(to.parse().map_err(|_| "bad address")?);
+                }
+                Some(Ended::Wiped) => {
+                    let _ = w.destroy();
+                    note(s, "the ticket was gone each time");
+                    return Err("Xbox signed you in, but its answer could not be read. Try again".into());
+                }
+                None => {}
             }
         }
         found = who(s, &asks);
@@ -334,7 +371,7 @@ fn enter(app: &AppHandle, s: Store, visible: bool) -> Result<Option<(WebviewWind
             }
         }
         // the page is there and nobody is signed in
-        if !visible && s != Ubisoft && turn >= match s { Epic => 30, Xbox => 14, _ => 6 } {
+        if !visible && s != Ubisoft && turn >= match s { Epic => 30, Xbox => 40, _ => 6 } {
             break;
         }
     }
@@ -611,52 +648,72 @@ fn ubi_list(v: &Value) -> Vec<Ach> {
 
 // ---------- Xbox ----------
 
-/// Finds the tickets in what Xbox's page keeps: an object with a token and the owner's hash.
-const XBOX_KEPT: &str = "const o=[],f=(v,d)=>{if(!v||typeof v!='object'||d>5||o.length>9)return;if(v.Token&&(v.UserClaims||v.DisplayClaims))o.push({Token:v.Token,UserClaims:v.UserClaims,DisplayClaims:v.DisplayClaims});else Object.values(v).forEach(x=>f(x,d+1))};\
-    for(const s of [localStorage,sessionStorage])for(let i=0;i<s.length;i++){try{f(JSON.parse(s.getItem(s.key(i))),0)}catch(e){}}return o.length?JSON.stringify(o):''";
-
-/// The ticket for Xbox's own services. The site keeps others beside it, for its shop and its streaming.
-fn xbox_cookie(name: &str) -> bool {
-    unescape(name).trim_end_matches('/') == "XBXXtkhttp://xboxlive.com"
+/// How Microsoft's sign-in ended.
+#[derive(Debug, PartialEq)]
+enum Ended {
+    Ticket(String),
+    /// Nobody is signed in, or the owner said no.
+    No(String),
+    /// The answer was there and is gone.
+    Wiped,
 }
 
-/// Text from an address or a cookie, where a character can be written as `%2F`.
-fn unescape(t: &str) -> String {
-    let b = t.as_bytes();
-    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
-    while i < b.len() {
-        let hex = (b[i] == b'%').then(|| b.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
-        out.push(hex.unwrap_or(b[i]));
-        i += if hex.is_some() { 3 } else { 1 };
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn xbox_ticket(v: &Value) -> Option<Session> {
-    let token = str_of(v, "Token");
-    let id = [&v["UserClaims"]["uhs"], &v["DisplayClaims"]["xui"][0]["uhs"]].iter().map(|x| num(x)).find(|x| digits(x))?;
-    (!token.is_empty() && token.bytes().all(|c| c.is_ascii_graphic())).then(|| Session { token, id, until: now() + 3000, ..Default::default() })
-}
-
-/// Tickets that Xbox refused, so an old one is asked about once.
-static REFUSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-/// Whose ticket it is. An old one that is still lying there is nobody's.
-fn xbox_known(mut s: Session) -> Option<Session> {
-    if hold(&REFUSED).contains(&s.token) {
+/// Reads the address the window is on. Only Microsoft's own last page counts, and `None` is a sign-in that still goes on.
+fn xbox_ended(at: &tauri::Url) -> Option<Ended> {
+    if at.scheme() != "https" || at.host_str() != Some("login.live.com") || at.path() != "/oauth20_desktop.srf" {
         return None;
     }
-    match xbox_ask(crate::net::direct().get("https://profile.xboxlive.com/users/me/profile/settings?settings=Gamertag"), &s, 2, None) {
-        Ok(v) => {
-            s.user = num(&v["profileUsers"][0]["id"]);
-            digits(&s.user).then_some(s)
+    let told: HashMap<String, String> = tauri::Url::parse(&format!("https://x/?{}", at.fragment().unwrap_or_default())).ok()?.query_pairs().into_owned().collect();
+    Some(match (told.get("access_token").filter(|t| !t.is_empty()), told.get("error")) {
+        (Some(t), _) => Ended::Ticket(t.clone()),
+        (None, Some(e)) => Ended::No(e.chars().filter(|c| c.is_ascii_alphabetic() || *c == '_').take(40).collect()),
+        _ => Ended::Wiped,
+    })
+}
+
+fn xbox_end(w: &WebviewWindow) -> Option<Ended> {
+    match xbox_ended(&w.url().ok()?)? {
+        // the window may give its address without the part that matters, and the page itself knows it
+        Ended::Wiped => {
+            let mut at = w.url().ok()?;
+            at.set_fragment(page(w, Xbox.origin(), "return location.hash.slice(1)").as_deref());
+            xbox_ended(&at)
         }
-        Err(Bad::Out) => {
-            hold(&REFUSED).push(s.token);
-            None
-        }
-        Err(_) => None,
+        e => Some(e),
     }
+}
+
+/// Changes Microsoft's ticket for one that Xbox's services take, and says whose it is.
+fn xbox_enter(ticket: &str) -> Result<Session, String> {
+    let ask = |url: &str, body: Value| -> Result<Value, String> {
+        match crate::net::direct().post(url).set("x-xbl-contract-version", "1").set("Accept", "application/json").send_json(body) {
+            Ok(a) => serde_json::from_str(&a.into_string().map_err(|e| e.to_string())?).map_err(|_| "The answer from Xbox could not be read".into()),
+            Err(ureq::Error::Status(n, a)) => Err(xbox_no(n, &a.into_string().unwrap_or_default())),
+            // the address is left out, as everywhere here
+            Err(ureq::Error::Transport(t)) => Err(format!("Xbox could not be reached ({})", t.kind())),
+        }
+    };
+    let user = ask("https://user.auth.xboxlive.com/user/authenticate", json!({ "RelyingParty": "http://auth.xboxlive.com", "TokenType": "JWT", "Properties": { "AuthMethod": "RPS", "SiteName": "user.auth.xboxlive.com", "RpsTicket": format!("t={ticket}") } }))?;
+    let own = ask("https://xsts.auth.xboxlive.com/xsts/authorize", json!({ "RelyingParty": "http://xboxlive.com", "TokenType": "JWT", "Properties": { "UserTokens": [str_of(&user, "Token")], "SandboxId": "RETAIL" } }))?;
+    xbox_session(&own).ok_or_else(|| "The answer from Xbox could not be read".into())
+}
+
+/// Why Xbox did not let the account in, in words the owner can do something with.
+fn xbox_no(status: u16, body: &str) -> String {
+    match serde_json::from_str::<Value>(body).ok().and_then(|v| v["XErr"].as_u64()) {
+        Some(2_148_916_233) => "This Microsoft account has no Xbox profile yet. Make one on xbox.com, then sign in again".into(),
+        Some(2_148_916_235) => "Xbox does not let accounts from this country in".into(),
+        Some(2_148_916_236 | 2_148_916_237) => "Xbox wants to check your age first. Sign in on xbox.com, then try again".into(),
+        Some(2_148_916_238) => "This is a child account, and a parent has to allow it in Xbox's family settings".into(),
+        Some(e) => format!("Xbox did not let this account in (error {e})"),
+        None => format!("Xbox did not take the sign-in (error {status})"),
+    }
+}
+
+fn xbox_session(v: &Value) -> Option<Session> {
+    let (token, me) = (str_of(v, "Token"), &v["DisplayClaims"]["xui"][0]);
+    let (id, user) = (num(&me["uhs"]), num(&me["xid"]));
+    (digits(&id) && digits(&user) && !token.is_empty() && token.bytes().all(|c| c.is_ascii_graphic())).then(|| Session { token, id, user, until: now() + 3000 })
 }
 
 fn xbox_ask(r: ureq::Request, s: &Session, version: u8, body: Option<Value>) -> Result<Value, Bad> {
@@ -977,12 +1034,18 @@ mod tests {
 
     #[test]
     fn xbox_answers() {
-        assert!(xbox_cookie("XBXXtkhttp%3A%2F%2Fxboxlive.com") && xbox_cookie("XBXXtkhttp://xboxlive.com/") && !xbox_cookie("XBXXtkhttp://gssv.xboxlive.com/"));
-        assert_eq!((unescape("a%7Bb%"), unescape("%zz")), ("a{b%".into(), "%zz".into()));
-        let t = xbox_ticket(&v(&unescape("%7B%22Token%22%3A%22abc%22%2C%22UserClaims%22%3A%7B%22uhs%22%3A%2212%22%7D%7D"))).unwrap();
-        assert!(t.token == "abc" && t.id == "12");
-        assert!(xbox_ticket(&v(r#"{"Token":"abc","DisplayClaims":{"xui":[{"uhs":"77"}]}}"#)).is_some_and(|t| t.id == "77"));
-        assert!(xbox_ticket(&v(r#"{"Token":"a b","UserClaims":{"uhs":"12"}}"#)).is_none() && xbox_ticket(&v("{}")).is_none());
+        let end = |u: &str| xbox_ended(&u.parse().unwrap());
+        assert_eq!(end("https://login.live.com/oauth20_desktop.srf?lc=1033#access_token=EwA%2bB%2f1%3d%3d&token_type=bearer&expires_in=86400&user_id=ab"), Some(Ended::Ticket("EwA+B/1==".into())));
+        assert_eq!(end("https://login.live.com/oauth20_desktop.srf?lc=1033#error=login_required&error_description=Silent"), Some(Ended::No("login_required".into())));
+        assert_eq!(end("https://login.live.com/oauth20_desktop.srf?removed=true"), Some(Ended::Wiped));
+        for u in [XBOX_LOGIN, XBOX_QUIET, "https://www.xbox.com/en-US/#access_token=x", "https://login.live.com.evil.example/oauth20_desktop.srf#access_token=x", "http://login.live.com/oauth20_desktop.srf#access_token=x"] {
+            assert_eq!(end(u), None, "{u}");
+        }
+        assert_eq!(XBOX_QUIET, format!("{XBOX_LOGIN}&prompt=none"));
+        let s = xbox_session(&v(r#"{"Token":"abc","DisplayClaims":{"xui":[{"uhs":"77","xid":"2533"}]}}"#)).unwrap();
+        assert_eq!((s.token.as_str(), s.id.as_str(), s.user.as_str()), ("abc", "77", "2533"));
+        assert!(xbox_session(&v(r#"{"Token":"a b","DisplayClaims":{"xui":[{"uhs":"77","xid":"2533"}]}}"#)).is_none() && xbox_session(&v("{}")).is_none());
+        assert!(xbox_no(401, r#"{"XErr":2148916233}"#).contains("no Xbox profile") && xbox_no(401, "").contains("401"));
         let l = xbox_titles(&v(r#"{"titles":[{"titleId":"2030093255","pfn":"Microsoft.624F8B84B80_8wekyb3d8bbwe","type":"Game","name":"Forza Horizon 5","displayImage":"http://store-images.s-microsoft.com/a","devices":["PC","XboxSeries"],"achievement":{"currentAchievements":31},"titleHistory":{"lastTimePlayed":"2024-03-01T10:00:00.1234567Z"}},{"titleId":"5","pfn":null,"type":"Game","name":"Old One","devices":["Xbox360"]},{"titleId":"9","type":"Application","name":"Movies"}]}"#));
         assert_eq!((l.len(), l[0].last, l[0].got, l[0].pc, l[1].pc, l[0].img.starts_with("https:")), (2, 1_709_287_200, 31, true, false, true));
         let w = |name: &str, launch: &str| Want { id: "x".into(), name: name.into(), num: String::new(), dir: String::new(), launch: launch.into() };

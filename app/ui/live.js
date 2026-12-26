@@ -1365,7 +1365,7 @@ const HOST = (() => {
     if (kept._faces) for (const k in kept._faces.names) a.FACE[k] ??= kept._faces.names[k];
     keepFaces(a).catch(() => {});
     for (const k of a.LAUNCH) a.GIVES[k] = 'Installed games only';
-    Object.assign(a.GIVES, { steam: 'Games, hours, achievements, wishlist', epic: 'Your Epic games, installed or not', gog: 'Your GOG games and hours, from Galaxy', ubisoft: 'Your Ubisoft games, installed or not' });
+    Object.assign(a.GIVES, { steam: 'Games, hours, achievements, wishlist', epic: 'Your Epic games, installed or not', gog: 'Your GOG games and hours, from Galaxy', ubisoft: 'Your Ubisoft games, installed or not', ea: 'Installed games. Sign in for the rest and achievements', xbox: 'Installed games. Sign in for hours and achievements' });
     if (boot.pc.os != 'windows') a.GIVES.epic = a.GIVES.gog = 'Games installed with Heroic';
 
     /* a page asks for what it is missing when it opens */
