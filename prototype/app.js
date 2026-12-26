@@ -808,7 +808,6 @@ function drawDisc(){const q=disc.q.trim(),e=encodeURIComponent(q),m=score(),lo=g
 /* ---------- shell ---------- */
 const NAV={home:'Home',library:'Library',discover:'Discover',pass:'Game Pass',wishlist:'Wishlist',profile:'Profile'};
 /* ---------- the owner's picture and the app's colour ---------- */
-/* the owner's own pictures of characters that belong to others, and `kid`, who will go one day. They never go into a public installer: `node build-ui.mjs --public` takes this line and its pictures out */
 const MINE={};
 const FACE={knight:'Knight',astronaut:'Astronaut',ninja:'Ninja',wizard:'Wizard',robot:'Robot',fox:'Fox',owl:'Owl',ghost:'Ghost',samurai:'Samurai',pirate:'Pirate',cat:'Cat',dragon:'Dragon',},FSTYLE={toy:'Toy',ink:'Comic',pixel:'Pixel'},FBACK=['hot','#3f63d8','#6a4be0','#e0475a','#f0a020','#16a37e','#1f9cc4','#f4f5f2','#1d2023'];
 Object.assign(FACE,MINE);
