@@ -1,0 +1,93 @@
+/* The first run, and the tour of what Loadout does. The tour can be opened again from Settings, Updates.
+   Load before app.js, which calls START once with the parts it shares. It gives back two dialogs (`start`, `tour`) and their actions. */
+const START = X => {
+const { esc, ic, seg, mark, SRC, GIVES, LAUNCH, cover, games, hrsText, face, FACE, FSTYLE, accPick, backPick, sw, opts, CC, named, near, open, save, render, go, still, stone, STATE, MOODS } = X, dlg = X.dlg;
+const S = () => X.S, LOGO1 = 'M56.285 11.144L31.915 25.214A25.616 25.616 0 0 0 19.107 47.398L19.107 61.023A8.539 8.539 0 0 0 36.184 61.023L36.184 47.398A8.539 8.539 0 0 1 40.454 40.003L64.824 25.933A8.539 8.539 0 0 0 56.285 11.144Z', LOGO2 = 'M43.715 88.856L68.085 74.786A25.616 25.616 0 0 0 80.893 52.602L80.893 38.977A8.539 8.539 0 0 0 63.816 38.977L63.816 52.602A8.539 8.539 0 0 1 59.546 59.997L35.176 74.067A8.539 8.539 0 0 0 43.715 88.856Z';
+const SEEN = HOST ? HOST.here : ['steam', 'epic', 'xbox', 'ubisoft', 'ea'], LIST = HOST ? HOST.here : LAUNCH, STEPS = 6;
+let hi = null;
+const fresh = () => ({ pick: new Set(LIST.filter(k => SEEN.includes(k))), dirs: new Set, ok: new Set });
+const foot = (l, r) => `<div class="hif"><div>${l}</div><div class="row">${r}</div></div>`, back = '<button type="button" class="btn flat" data-a="hiback">Back</button>';
+const dots = n => `<div class="hid" role="img" aria-label="Step ${n + 1} of ${STEPS}">${Array.from({ length: STEPS }, (_, i) => `<i class="${i == n ? 'on' : i < n ? 'was' : ''}"></i>`).join('')}</div>`;
+
+/* ---------- the steps ---------- */
+const welcome = () => `<svg class="hlogo" viewBox="0 0 100 100" aria-hidden="true"><path class="p1" d="${LOGO1}"/><path class="p2" d="${LOGO2}"/></svg><h1>Welcome to Loadout</h1><p>Every game you have in one place: the ones in your launchers, the ones in your folders, and the ones you finished years ago.</p>
+ <ul class="hfx">${[['pin', 'It stays on this PC', 'No account to make, no copy in a cloud'], ['clock', 'It counts for you', 'Hours and achievements arrive without typing'], ['check', 'It takes a minute', 'Skip any step and come back to it in Settings']].map(([i, a, b]) => `<li><span class="med">${ic(i)}</span><strong>${a}</strong><small>${b}</small></li>`).join('')}</ul>${foot('<button type="button" class="btn flat" data-a="hiall0">Skip the setup</button>', '<button type="button" class="btn hot" data-a="hinext" autofocus>Get started</button>')}`;
+const launchers = () => {
+  const n = hi.pick.size, all = n == LIST.length, off = hi.run ? ' disabled' : '';
+  return `<h1>Where are your games?</h1><p>${HOST ? LIST.length ? 'These launchers are on this PC. Loadout reads what they saved here, so there is no password to type.' : 'No launcher was found on this PC. You can still add your own games, and connect one later in Settings.' : 'The ones on this PC are already chosen. You can change this any time in Settings.'}</p>
+ <div class="lns">${LIST.map(k => `<button type="button" class="lnc${hi.now == k ? ' run' : hi.ok.has(k) ? ' ok' : ''}" data-a="hi" data-id="${k}" aria-pressed="${hi.pick.has(k)}"${off}><span class="mt">${mark(k)}</span><strong>${SRC[k]}</strong><small>${GIVES[k]}</small><i class="tk">${hi.now == k ? '<i class="spin"></i>' : ic('check')}</i>${SEEN.includes(k) && !HOST ? '<em>On this PC</em>' : ''}</button>`).join('')}</div>
+ ${foot(`${back}${LIST.length ? `<button type="button" class="btn flat" data-a="hiall"${off}>${all ? 'Clear all' : 'Select all'}</button>` : ''}`, LIST.length ? `<button type="button" class="btn" data-a="hiskip"${off}>Skip, I play local games</button><button type="button" class="btn hot" data-a="hinext"${n && !hi.run ? '' : ' disabled'}>${hi.run ? 'Connecting' : n > 1 ? `Connect ${n} launchers` : 'Connect'}</button>` : '<button type="button" class="btn hot" data-a="hiskip">Add my own games</button>')}`;
+};
+const folders = () => `<h1>Any games outside your launchers?</h1><p>Point to a folder, and each game inside is found by its name. Setup files count too.</p>
+ <div class="pickf hdr">${Object.keys(X.SCAN).map(p => { const on = X.onDrive(p)?.on; return `<button type="button" data-a="hidir" data-id="${esc(p)}" aria-pressed="${hi.dirs.has(p)}"${on ? '' : ' disabled'}>${ic(on ? 'folder' : 'plugoff')}<span><strong>${esc(p)}</strong><small>${on ? `${X.SCAN[p].length} folders inside` : 'Its drive is not connected. Add it later.'}</small></span><i class="tk">${ic('check')}</i></button>` }).join('')}</div>
+ ${HOST ? `<button type="button" class="btn" data-a="hipick" style="justify-self:center">${ic('folder')}Choose a folder</button>` : ''}
+ ${foot(back, `<button type="button" class="btn${hi.dirs.size ? ' hot' : ''}" data-a="hinext">${hi.dirs.size ? `Add ${hi.dirs.size} folder${hi.dirs.size == 1 ? '' : 's'}` : 'Skip, no folders'}</button>`)}`;
+const look = () => { const m = S().me; return `<h1>Make it yours</h1><p>Your picture and the colour of the app.</p><div class="mee"><div class="bigf">${face()}</div><div class="stack">${seg('mstyle', FSTYLE, m.img ? '' : m.s, 'Style', ' type="button"')}<div class="fcs">${Object.entries(FACE).map(([k, t]) => `<button type="button" data-a="mchar" data-id="${k}" aria-pressed="${!m.img && m.c == k}" aria-label="${t}" title="${t}">${face({ ...m, img: '', c: k })}</button>`).join('')}</div><h2>App colour</h2>${accPick()}${m.img ? '' : `<h2>Colour behind your picture</h2>${backPick()}`}</div></div>${foot(back, '<button type="button" class="btn hot" data-a="hinext">Continue</button>')}` };
+/* what a person would otherwise find out only by opening Settings */
+const habits = () => {
+  const s = S(), u = s.ui, row = (i, h, p, c) => `<div class="hop"><span class="med">${i[0] == '=' ? mark(i.slice(1)) : ic(i)}</span><div><strong>${h}</strong><small>${p}</small></div>${c}</div>`, t = (a, on, l, id) => sw(a, on, l, id).replace('<button ', '<button type="button" ');
+  return `<h1>How should it work?</h1><p>These are the choices people look for later.</p><div class="hops">
+ ${row('clock', 'Count play time', 'Also for games you open outside Loadout', t('watch', u.watch, 'Count play time'))}
+ ${HOST ? row('scr', 'Start with the computer', 'Quietly, so no hour is missed', t('login', HOST.atLogin(), 'Start with the computer')) : row('scr', 'Start with the computer', 'In the app only. This is a preview', t('hinone', 0, 'Start with the computer'))}
+ ${row('grid', 'A widget on the desktop', 'Your last games, one press away', t('won', u.w.on, 'Show the widget'))}
+ ${row('cup', 'Achievement pop-ups', 'The moment you unlock one', t('pop', u.pop, 'Achievement pop-ups'))}
+ ${row('=xbox', 'I have Game Pass', 'Adds its catalogue and your renewal date', t('hipass', s.conn.pass, 'Game Pass subscription'))}
+ ${row('tag', 'Prices for', near(9.99) ? `$9.99 reads ${near(9.99)} too` : 'Prices show in dollars', `<select id="cc" aria-label="Country">${opts(Object.fromEntries(Object.keys(CC).map(c => [c, named('region', c.toUpperCase())]).sort((a, b) => a[1].localeCompare(b[1]))), u.cc)}</select>`)}
+ </div>${foot(back, '<button type="button" class="btn hot" data-a="hinext">Continue</button>')}`;
+};
+const byLast = (a, b) => (b.last || 0) - (a.last || 0);
+const ready = () => {
+  const all = S().games, L = all.filter(g => g.src != 'local').length, w = [...all].sort(byLast).slice(0, 18);
+  return `${w.length ? `<div class="wall" aria-hidden="true">${w.map((g, i) => `<span style="--i:${i}">${cover(g)}</span>`).join('')}</div>` : ''}<h1>${all.length ? `<b>${all.length}</b> game${all.length == 1 ? '' : 's'}, one place` : 'Loadout is ready'}</h1><p>${!all.length ? 'Your games appear here when you add one or connect a launcher.' : `${L == all.length ? 'All from your launchers' : L ? `${L} from your launchers and ${all.length - L} local` : 'All from your folders'}. New ones appear when you install them.`}</p>${HOST ? HOST.startNote() : '<p class="dim sm2">This preview always shows its sample library, whatever you chose.</p>'}${foot(back, `<button type="button" class="btn" data-a="tour">${ic('play')}Show me around</button><button type="button" class="btn hot" data-a="hinext">Open Loadout</button>`)}`;
+};
+const STEP = [welcome, launchers, folders, look, habits, ready];
+const start = a => { hi ??= fresh(); return `<div class="hix st-${a.n}" data-step="${a.n}">${dots(a.n)}${STEP[a.n]()}</div>` };
+
+/* ---------- the tour ---------- */
+let at = 0, T = 0;
+const some = n => { const l = [...S().games].sort(byLast); return Array.from({ length: n }, (_, i) => l.length ? l[i % l.length] : { id: 'x' + i, t: '', art: 'peak', pal: 'dusk', tags: [], inst: 'installed', src: 'local' }) };
+const chip = (i, t, c = '') => `<span class="tcp ${c}">${ic(i)}${t}</span>`;
+const TOUR = [
+  ['lib', 'One library', 'Steam, Epic, your folders and old consoles stand together. A small mark on a cover says what it needs before you can play.', 'library', 'Open Library', () => `<div class="tcv">${some(6).map((g, i) => `<span style="--i:${i}">${cover(g)}${i % 2 ? `<span class="stm">${ic(STATE[i >> 1][0])}</span>` : ''}</span>`).join('')}</div><div class="tch">${STATE.map(([i, t, c]) => chip(i, t, c)).join('')}</div>`],
+  ['clock', 'Time that counts itself', 'Open a game from anywhere and Loadout starts counting. It also reads hours from saves and from what Windows kept, back to before you had it.', 'playtime', 'Play time settings', () => `<div class="tnow">${cover(some(1)[0])}<div><small>Playing now</small><strong dir="auto">${esc(some(1)[0].t || 'Your game')}</strong><b class="ttk">1:24:08</b></div></div><div class="tbars">${[34, 60, 22, 80, 48, 100, 72].map((v, i) => `<i style="--v:${v}%;--i:${i}"><em>${'MTWTFSS'[i]}</em></i>`).join('')}</div>`],
+  ['star4', 'What to play today', 'Say how you feel and how long you have. Loadout picks a game from your library, or one worth buying.', 'home', 'Open Home', () => `<div class="tmo">${MOODS.map(([n, i], k) => `<span class="${k == 1 ? 'on' : ''}">${ic(i)}${n}</span>`).join('')}</div><div class="tfan">${some(3).map((g, i) => `<span style="--i:${i}">${cover(g)}</span>`).join('')}</div>`],
+  ['cup', 'Stones for what you finish', 'Achievements are read by name, for local games too. What you reach becomes a rock. Break it yourself to see the gem inside.', 'profile', 'Open Profile', () => `<div class="tst2">${[['collector', 0], ['century', 1], ['fullloadout', 1]].map(([k, on], i) => `<span style="--i:${i}">${stone(k, on || 'wait')}</span>`).join('')}</div>`],
+  ['help', 'Never stay stuck', 'Every game has a Tips part. Ask what you are stuck on and read what other players answered, right there. Spoilers stay covered until you press them.', 'library', 'Open Library', () => `<div class="tcm"><div>${ic('find')}<span class="tty">second boss</span></div>${[['sword', 'How do I beat the second boss?'], ['where', 'Where is the key for the old gate?'], ['fork', 'Can I still go back after this?']].map(([i, t], k) => `<div style="--i:${k}" class="${k ? '' : 'on'}"><i class="skk">${ic(i)}</i><span>${t}</span></div>`).join('')}</div>`],
+  ['tag', 'The right price', 'Every store side by side, the lowest price ever, and a word when a game is free or drops to what you want to pay.', 'discover', 'Open Discover', () => `<div class="tpr">${[['steam', 29.99, 0], ['epic', 14.99, 1], ['gog', 19.99, 0]].map(([k, p, b], i) => `<div class="${b ? 'on' : ''}" style="--i:${i}">${mark(k)}<span>${SRC[k]}</span>${b ? '<em>Lowest</em>' : ''}<strong>$${p}</strong></div>`).join('')}</div>`],
+  ['book', 'Your story', 'Everything you ever played, year by year, with what it says about you. In December it becomes a year in games to share.', 'fill', 'Fill in your past', () => `<div class="tyr">${[2, 3, 5, 4, 6].map((n, i) => `<div style="--i:${i}"><span>${some(6).slice(0, n).map(g => cover(g)).join('')}</span><b>${new Date().getFullYear() - 4 + i}</b></div>`).join('')}</div>`],
+  ['find', 'Find anything', 'Press Ctrl K anywhere. Games, pages and settings open from there, and so does any game that is not yours yet.', '', 'Try it', () => `<div class="tcm"><div>${ic('find')}<span class="tty">${esc((some(1)[0].t || 'Portal 2').slice(0, 5).toLowerCase())}</span><kbd>Ctrl</kbd><kbd>K</kbd></div>${some(3).map((g, i) => `<div style="--i:${i}" class="${i ? '' : 'on'}">${cover(g)}<span dir="auto">${esc(g.t || 'Your game')}</span>${i ? '' : ic('play')}</div>`).join('')}</div>`]
+];
+const tour = () => {
+  const [, h, p, to, act, art] = TOUR[at];
+  return `<div class="tour"><div class="tol"><h1>What Loadout does</h1><div class="tos" role="tablist" aria-label="Features">${TOUR.map(([i, n], k) => `<button type="button" role="tab" id="to-${k}" data-a="tgo" data-id="${k}" data-key="${k}" aria-selected="${k == at}">${ic(i)}<span>${n}</span></button>`).join('')}</div></div>
+ <section class="toa" role="tabpanel" aria-labelledby="to-${at}" data-key="p${at}"><div class="tov" aria-hidden="true">${art()}${/^(clock|tag)$/.test(TOUR[at][0]) ? '<small class="tex">An example</small>' : ''}</div><div class="tot"><h2>${h}</h2><p>${p}</p><div class="row"><button type="button" class="btn flat" data-a="tto" data-id="${to}">${act}</button>${at < TOUR.length - 1 ? `<button type="button" class="btn hot" data-a="tgo" data-id="${at + 1}">Next</button>` : '<button type="button" class="btn hot" data-a="close">Open Loadout</button>'}</div></div></section>
+ <button type="button" class="btn sq flat tox" data-a="close" aria-label="Close the tour">${ic('x')}</button></div>`;
+};
+
+/* ---------- actions ---------- */
+async function connect() {
+  const a = LAUNCH.filter(k => hi.pick.has(k)), s = S(); hi.run = 1; hi.ok = new Set;
+  for (const k of a) { hi.now = k; open('start', { n: 1 }); await (HOST ? HOST.connect(k, 1) : new Promise(r => setTimeout(r, still.matches ? 60 : 430))); if (!dlg.open || X.dk?.[0] != 'start') return hi = null; hi.ok.add(k) }
+  hi.now = ''; hi.run = 0; LAUNCH.forEach(k => { s.conn[k] = a.includes(k) ? 1 : 0; if (s.conn[k]) s.link[k] = { at: Date.now() } }); save(); open('start', { n: 1 });
+  setTimeout(() => { if (X.dk?.[0] == 'start' && X.dk[1].n == 1) open('start', { n: 2 }) }, still.matches ? 60 : 420);
+}
+const A = {
+  hello() { hi = null; open('start', { n: 0 }) },
+  hi(d) { hi.pick.has(d.id) ? hi.pick.delete(d.id) : hi.pick.add(d.id); open('start', { n: 1 }) },
+  hiall() { hi.pick.size == LIST.length ? hi.pick.clear() : LIST.forEach(k => hi.pick.add(k)); open('start', { n: 1 }) },
+  hiall0() { dlg.close(); go('home'); render() },
+  hidir(d) { hi.dirs.has(d.id) ? hi.dirs.delete(d.id) : hi.dirs.add(d.id); open('start', { n: 2 }) },
+  hiskip() { hi.pick.clear(); open('start', { n: 2 }) },
+  hiback() { open('start', { n: Math.max(0, X.dk[1].n - 1) }) },
+  hipass() { const c = S().conn; c.pass = c.pass ? 0 : 1; save(); render(1) }, hinone() { X.toast('In the app, this starts Loadout quietly with the computer') },
+  hinext() {
+    const n = X.dk[1].n, s = S();
+    if (n == 1) return connect();
+    if (n == 2) hi.dirs.forEach(p => { if (!s.folders.some(f => f.path == p)) s.folders.push({ path: p, kind: '' }); HOST?.addSure(p) });
+    if (n == STEPS - 1) { dlg.close(); go('home'); return render() }
+    save(); open('start', { n: n + 1 });
+  },
+  tour() { at = 0; open('tour') }, tgo(d) { at = +d.id; open('tour') }, tto(d) { dlg.close(); d.id ? go(d.id) : X.A.find?.() }
+};
+return { D: { start, tour }, A, get hi() { return hi }, end() { if (hi) { hi = null; S().hi = 1; save() } }, keys(e) { const k = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (k && X.dk?.[0] == 'tour') { e.preventDefault(); at = Math.min(TOUR.length - 1, Math.max(0, at + k)); open('tour'); document.getElementById('to-' + at)?.focus() } } };
+};

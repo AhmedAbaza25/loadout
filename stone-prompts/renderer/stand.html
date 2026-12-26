@@ -1,0 +1,36 @@
+<body style="margin:0;background:transparent"><canvas id="c"></canvas><script>
+const gl=c.getContext('webgl2',{alpha:true,premultipliedAlpha:false,preserveDrawingBuffer:true,antialias:false});
+/* a turned pedestal in two tiers with a lit groove between them. Pass 0 is the metal, pass 1 only the light, so the page can tint it */
+const FS=`#version 300 es
+precision highp float;uniform vec2 R;uniform float pass;out vec4 o;
+float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n1(float x){float i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(h2(vec2(i,3.)),h2(vec2(i+1.,3.)),f);}
+float disc(vec3 p,float y,float r,float h,float b){vec2 d=vec2(length(p.xz)-r+b,abs(p.y-y)-h+b);return min(max(d.x,d.y),0.)+length(max(d,0.))-b;}
+float map(vec3 p){float a=disc(p,0.,1.46,.105,.030);a=max(a,-disc(p,.125,1.30,.035,.012));/* a shallow dish */
+ float g=disc(p,-.135,1.36,.05,.004);float b=disc(p,-.285,1.78,.115,.045);return min(min(a,b),g);}
+int mat(vec3 p){return disc(p,-.135,1.36,.05,.004)<.006&&p.y<-.10?1:0;}
+vec3 nor(vec3 p){vec2 e=vec2(.0012,0);return normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));}
+float bx(vec3 r,vec3 dir,vec2 hf,float s){vec3 d=normalize(dir),x=normalize(cross(vec3(0,1,.001),d)),y=cross(d,x);float z=dot(r,d);if(z<=0.)return 0.;vec2 q=abs(vec2(dot(r,x),dot(r,y))/z)-hf;return smoothstep(s,-s,max(q.x,q.y));}
+vec3 env(vec3 r){vec3 c=mix(vec3(.010,.012,.013),vec3(.09,.10,.105),smoothstep(-.1,1.,r.y));c+=1.5*bx(r,vec3(-.35,1.,-.35),vec2(.55,.30),.25);c+=.62*bx(r,vec3(-1.25,.1,.62),vec2(.20,3.),.34);c+=.40*bx(r,vec3(1.35,.1,.55),vec2(.16,3.),.30);c+=.10*bx(r,vec3(0.,.1,1.),vec2(3.,.35),.5);return c;}
+float ao(vec3 p,vec3 n){float s=0.;for(int i=1;i<5;i++){float e=.03*float(i);s+=max(0.,e-map(p+n*e))/float(i);}return clamp(1.-4.*s,0.,1.);}
+vec3 aces(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
+vec4 sh(vec2 uv){float el=.215;vec3 f=vec3(0,-sin(el),-cos(el)),u=vec3(0,cos(el),-sin(el)),ro=vec3(0,-.13,0)-f*9.+vec3(uv.x,0,0)*1.95+u*uv.y*1.95,rd=normalize(f+vec3(uv.x,0,0)*.02+u*uv.y*.02);
+ float t=5.;bool hit=false;vec3 p;for(int i=0;i<160;i++){p=ro+rd*t;float d=map(p);if(d<.0007){hit=true;break;}t+=d*.8;if(t>13.)break;}
+ if(!hit)return vec4(0);
+ vec3 N=nor(p),V=-rd;float A=ao(p,N),r=length(p.xz);int m=mat(p);float top=smoothstep(.9,.99,N.y);
+ if(pass>.5){/* light only */float g=0.;if(m==1)g=1.;else{if(p.y<-.15)g+=top*exp(-(r-1.36)*7.5)*.85*step(1.34,r)+(1.-top)*.10*smoothstep(-.40,-.18,p.y);if(p.y>-.1){g+=top*(.50*exp(-r*r*1.5)+.10*smoothstep(1.25,1.30,r)*smoothstep(1.36,1.30,r)*3.);g+=(1.-top)*.28*smoothstep(.02,-.10,p.y);}}
+  return vec4(vec3(1),clamp(g,0.,1.));}
+ if(m==1)return vec4(vec3(.05),1.);
+ /* turned metal: fine circular grooves stretch the highlights into two fans */
+ vec3 rad=normalize(vec3(p.x,0,p.z)+1e-5);float gr=(n1(r*150.)-.5)*.09+(n1(r*41.)-.5)*.05;vec3 M=normalize(N+rad*gr*top);vec3 rr=reflect(rd,M);
+ vec3 T=cross(vec3(0,1,0),rad),L=normalize(vec3(-.5,1.1,-.25)),H=normalize(L+V);float th=dot(T,H),an=pow(max(0.,1.-th*th),70.);vec3 L2=normalize(vec3(.9,.7,.3)),H2=normalize(L2+V);float t2=dot(T,H2);an+=.5*pow(max(0.,1.-t2*t2),90.);
+ vec3 al=vec3(.50,.525,.52);vec3 c=al*env(rr)*1.05+al*.05*max(dot(N,L),0.);c+=al*an*top*.34*(.75+.5*n1(r*90.));
+ float fr=pow(1.-max(dot(N,V),0.),4.);c+=env(rr)*fr*.7*(1.-top);
+ c*=mix(.25,1.,A);float edge=smoothstep(.45,.8,N.y)*smoothstep(.992,.93,N.y);c+=edge*vec3(.42,.45,.44)*(.18+.65*max(0.,dot(normalize(vec2(p.x,p.z)),normalize(vec2(-.6,.8)))*.5+.5));
+ return vec4(pow(aces(c*1.1),vec3(.80)),1.);}
+void main(){vec4 s=vec4(0);for(int i=0;i<4;i++)for(int j=0;j<4;j++){vec2 uv=((gl_FragCoord.xy+vec2(i,j)/4.-.375)*2.-R)/R.x;vec4 k=sh(uv);s+=vec4(k.rgb*k.a,k.a);}o=vec4(s.rgb/max(s.a,.001),s.a/16.);}`;
+const mk=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(x));return x};
+const P=gl.createProgram();gl.attachShader(P,mk(gl.VERTEX_SHADER,`#version 300 es
+in vec2 p;void main(){gl_Position=vec4(p,0,1);}`));gl.attachShader(P,mk(gl.FRAGMENT_SHADER,FS));gl.linkProgram(P);gl.useProgram(P);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+window.draw=(W,H,p)=>{c.width=W;c.height=H;gl.viewport(0,0,W,H);gl.uniform2f(gl.getUniformLocation(P,'R'),W,H);gl.uniform1f(gl.getUniformLocation(P,'pass'),p);gl.clearColor(0,0,0,0);gl.clear(16384);gl.drawArrays(gl.TRIANGLES,0,3);gl.finish();return c.toDataURL('image/webp',.92)};
+</script>
