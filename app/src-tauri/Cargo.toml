@@ -3,7 +3,7 @@ name = "loadout"
 version = "0.3.8"
 description = "Every game on this PC in one place"
 edition = "2021"
-license = "GPL-3.0-only"
+license = "AGPL-3.0-only"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

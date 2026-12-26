@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://github.com/AhmedAbaza25/loadout-releases/raw/main/Loadout-setup.exe"><img src="docs/readme/download.svg" height="56" alt="Download for Windows"></a></p>
 
-<p align="center"><sub>Free and open source, GPL-3.0 · Windows 10 or 11, 64-bit · <a href="https://github.com/AhmedAbaza25/loadout-releases">Latest version and what changed</a></sub></p>
+<p align="center"><sub>Free and open source, AGPL-3.0 · Windows 10 or 11, 64-bit · <a href="https://github.com/AhmedAbaza25/loadout-releases">Latest version and what changed</a></sub></p>
 
 <p align="center">
 <img src="docs/readme/lib.webp" width="49%" alt="Every launcher, one library: covers from all your launchers side by side">
@@ -69,7 +69,7 @@ After that Loadout updates itself. Settings, Updates turns that off.
 [How Loadout is built](docs/app.md) goes through every part and where each fact comes from. Change a screen in `prototype/`, never in `app/dist`, which is made again on every build.
 
 ## License and credits
-The code is under the [GNU General Public License, version 3](LICENSE): use it, change it, and share your changes under the same license. The name Loadout and its logo are not part of that license: call your own version something else.
+The code is under the [GNU Affero General Public License, version 3](LICENSE): use it, change it, and share your changes under the same license, also when you run a changed version as an online service. The name Loadout and its logo are not part of that license: call your own version something else.
 
 - Save places come from [Ludusavi's manifest](https://github.com/mtkennerly/ludusavi-manifest), made from [PCGamingWiki](https://www.pcgamingwiki.com). The app downloads it, and it is not in this repository.
 - `app/src-tauri/data/old-games.gz` lists names of old games and where [libretro-thumbnails](https://github.com/libretro-thumbnails) keeps their pictures. The pictures are not in this repository.
