@@ -2,7 +2,9 @@
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 const HOSTS: [&str; 15] = [
@@ -40,7 +42,7 @@ fn secs(t: SystemTime) -> u64 {
 }
 
 fn allowed(url: &str) -> Result<(), String> {
-    let host = url.strip_prefix("https://").and_then(|u| u.split(['/', '?', '#']).next()).unwrap_or("");
+    let host = host(url);
     HOSTS.contains(&host).then_some(()).ok_or_else(|| format!("{host} is not one of the sources this app uses"))
 }
 
@@ -58,12 +60,73 @@ pub fn direct() -> ureq::Agent {
     builder().timeout(Duration::from_secs(25)).redirects(0).build()
 }
 
+/// Steam refuses a PC that asks too much, first a page and then its whole store, also in the owner's sign-in window.
+/// Asking again keeps that going, so nothing is asked until the wait is over. Each refusal in a row waits longer.
+/// Kept in a file, because closing Loadout does not make Steam forget.
+static WAITS: Mutex<Option<HashMap<String, (u64, u32)>>> = Mutex::new(None);
+const WAITING: &str = "waits";
+
+fn host(url: &str) -> &str {
+    url.strip_prefix("https://").and_then(|u| u.split(['/', '?', '#']).next()).unwrap_or("")
+}
+
+fn waits<T>(cache: &Path, f: impl FnOnce(&mut HashMap<String, (u64, u32)>) -> T) -> T {
+    let mut w = WAITS.lock().unwrap_or_else(|e| e.into_inner());
+    f(w.get_or_insert_with(|| std::fs::read_to_string(cache.join(WAITING)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()))
+}
+
+/// Minutes until this place may be asked again, or 0.
+pub fn wait(cache: &Path, host: &str) -> u64 {
+    let now = secs(SystemTime::now());
+    // a clock that was set back must not make the wait longer than it ever is
+    waits(cache, |w| w.get(host).map_or(0, |x| x.0.saturating_sub(now).min(3600).div_ceil(60)))
+}
+
+pub fn refused(cache: &Path, host: &str) {
+    let now = secs(SystemTime::now());
+    waits(cache, |w| {
+        let x = w.entry(host.into()).or_default();
+        // several pages refused at once are one refusal
+        if x.0 <= now || x.0 > now + 3600 {
+            *x = (now + (300 << x.1.min(4)).min(3600), x.1 + 1);
+            let _ = std::fs::create_dir_all(cache);
+            let _ = std::fs::write(cache.join(WAITING), serde_json::to_string(w).unwrap_or_default());
+        }
+    });
+}
+
+pub fn answered(cache: &Path, host: &str) {
+    waits(cache, |w| {
+        if w.remove(host).is_some() {
+            let _ = std::fs::write(cache.join(WAITING), serde_json::to_string(w).unwrap_or_default());
+        }
+    });
+}
+
+fn is_refusal(host: &str, status: u16) -> bool {
+    match host {
+        "store.steampowered.com" => status == 403 || status == 429,
+        "api.steampowered.com" | "steamcommunity.com" => status == 429,
+        _ => false,
+    }
+}
+
 /// Follows a page that moved, but only to another source on the list.
-fn fetch(agent: &ureq::Agent, url: &str) -> Result<String, String> {
+fn fetch(cache: &Path, agent: &ureq::Agent, url: &str) -> Result<String, String> {
     let mut at = url.to_string();
     for _ in 0..4 {
         allowed(&at)?;
-        let r = agent.get(&at).call().map_err(|e| e.to_string())?;
+        let on = host(&at).to_string();
+        if wait(cache, &on) > 0 {
+            return Err(format!("{on} asked this PC to wait"));
+        }
+        let r = agent.get(&at).call().map_err(|e| {
+            if matches!(&e, ureq::Error::Status(n, _) if is_refusal(&on, *n)) {
+                refused(cache, &on);
+            }
+            e.to_string()
+        })?;
+        answered(cache, &on);
         if !(300..400).contains(&r.status()) {
             return r.into_string().map_err(|e| e.to_string());
         }
@@ -98,7 +161,7 @@ pub fn get(cache: &Path, url: &str, max_age: u64) -> Result<Page, String> {
         }
     }
     let agent = direct();
-    match fetch(&agent, url) {
+    match fetch(cache, &agent, url) {
         Ok(body) => {
             let _ = std::fs::create_dir_all(cache);
             let _ = std::fs::write(&file, &body);
@@ -119,6 +182,27 @@ mod tests {
         for u in ["http://store.steampowered.com/", "https://evil.example/", "https://store.steampowered.com@evil.example/", "file:///etc/passwd"] {
             assert!(get(&t.0, u, 0).is_err(), "{u}");
         }
+    }
+
+    #[test]
+    fn a_refusal_is_waited_out() {
+        let (t, h) = (Tmp::new("waits"), "a.example");
+        assert_eq!(wait(&t.0, h), 0);
+        refused(&t.0, h);
+        refused(&t.0, h);
+        assert_eq!(wait(&t.0, h), 5, "two at once are one");
+        waits(&t.0, |w| w.get_mut(h).unwrap().0 = 1);
+        assert_eq!(wait(&t.0, h), 0);
+        refused(&t.0, h);
+        assert_eq!(wait(&t.0, h), 10);
+        let kept: HashMap<String, (u64, u32)> = serde_json::from_str(&std::fs::read_to_string(t.0.join(WAITING)).unwrap()).unwrap();
+        assert_eq!(kept[h].1, 2);
+        waits(&t.0, |w| *w.get_mut(h).unwrap() = (1, 40));
+        refused(&t.0, h);
+        assert_eq!(wait(&t.0, h), 60, "never longer than an hour");
+        answered(&t.0, h);
+        assert_eq!(wait(&t.0, h), 0);
+        assert!(is_refusal("store.steampowered.com", 403) && !is_refusal("steamcommunity.com", 403) && !is_refusal("store.steampowered.com", 404));
     }
 
     #[test]

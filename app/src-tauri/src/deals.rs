@@ -112,76 +112,24 @@ pub fn try_key(key: &str) -> Result<(), String> {
     call(key, &format!("{API}/deals/v2?country=US&limit=1"), None).map(|_| ())
 }
 
-#[cfg(windows)]
-mod safe {
-    use std::path::Path;
-    use windows::core::{w, PWSTR};
-    use windows::Win32::Security::Credentials::*;
-
-    const NAME: windows::core::PCWSTR = w!("Loadout/IsThereAnyDeal");
-
-    pub fn get(_: &Path) -> Option<String> {
-        let mut p: *mut CREDENTIALW = std::ptr::null_mut();
-        // SAFETY: Windows fills `p` with one credential, which is copied and then given back.
-        unsafe {
-            CredReadW(NAME, CRED_TYPE_GENERIC, None, &mut p).ok()?;
-            let c = &*p;
-            let b = if c.CredentialBlob.is_null() { vec![] } else { std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec() };
-            CredFree(p as *const _);
-            String::from_utf8(b).ok().filter(|s| !s.is_empty())
-        }
-    }
-
-    pub fn set(_: &Path, key: &str) -> Result<(), String> {
-        let (mut b, mut name) = (key.as_bytes().to_vec(), "Loadout/IsThereAnyDeal\0".encode_utf16().collect::<Vec<u16>>());
-        let c = CREDENTIALW { Type: CRED_TYPE_GENERIC, TargetName: PWSTR(name.as_mut_ptr()), CredentialBlobSize: b.len() as u32, CredentialBlob: b.as_mut_ptr(), Persist: CRED_PERSIST_LOCAL_MACHINE, ..Default::default() };
-        // SAFETY: every pointer in `c` lives until the call returns.
-        unsafe { CredWriteW(&c, 0) }.map_err(|e| e.message())
-    }
-
-    pub fn forget(_: &Path) {
-        // SAFETY: only names the entry that `set` made.
-        let _ = unsafe { CredDeleteW(NAME, CRED_TYPE_GENERIC, None) };
-    }
-}
-
-/// Linux has no safe that is always there, so the file can be read by the owner's user alone.
-#[cfg(not(windows))]
-mod safe {
-    use std::io::Write;
-    use std::path::Path;
-
-    pub fn get(dir: &Path) -> Option<String> {
-        std::fs::read_to_string(dir.join("itad.key")).ok().filter(|s| !s.is_empty())
-    }
-
-    pub fn set(dir: &Path, key: &str) -> Result<(), String> {
-        use std::os::unix::fs::OpenOptionsExt;
-        forget(dir);
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(dir.join("itad.key")).map_err(|e| e.to_string())?;
-        f.write_all(key.as_bytes()).map_err(|e| e.to_string())
-    }
-
-    pub fn forget(dir: &Path) {
-        let _ = std::fs::remove_file(dir.join("itad.key"));
-    }
-}
+use crate::vault;
+const SAFE: &str = "IsThereAnyDeal";
 
 pub fn key(dir: &Path) -> Option<String> {
-    safe::get(dir)
+    vault::get(dir, SAFE)
 }
 
 /// `None` only asks if there is a key, an empty text forgets it, and anything else is tried and kept.
 pub fn keep(dir: &Path, new: Option<&str>) -> Result<bool, String> {
     match new.map(str::trim) {
-        None => Ok(safe::get(dir).is_some()),
+        None => Ok(vault::get(dir, SAFE).is_some()),
         Some("") => {
-            safe::forget(dir);
+            vault::forget(dir, SAFE);
             Ok(false)
         }
         Some(k) => {
             try_key(k)?;
-            safe::set(dir, k)?;
+            vault::set(dir, SAFE, k)?;
             Ok(true)
         }
     }
@@ -216,7 +164,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let t = crate::found::tests::Tmp::new("deals");
         std::fs::create_dir_all(&t.0).unwrap();
-        safe::set(&t.0, "abc").unwrap();
+        vault::set(&t.0, SAFE, "abc").unwrap();
         assert_eq!(key(&t.0).as_deref(), Some("abc"));
         assert_eq!(std::fs::metadata(t.0.join("itad.key")).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(keep(&t.0, Some("")), Ok(false));

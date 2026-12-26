@@ -14,7 +14,8 @@ Tauri 2: a Rust core for the PC, and the prototype's own screens as the interfac
 | `src-tauri/src/watch.rs` | Notices a game opening and closing. It only looks at which programs run |
 | `src-tauri/src/pc.rs` | Drives, processor, graphics card, memory, screen, accent colour |
 | `src-tauri/src/book.rs` | A list of 50,000 games with their save places (Ludusavi's manifest). Finds saves and their dates, and games by name |
-| `src-tauri/src/signin.rs` | The sign-in windows of GOG, Epic, EA and Ubisoft, and the achievements they give |
+| `src-tauri/src/signin.rs` | The sign-ins of GOG, Epic, Xbox (in the browser or a window), EA and Ubisoft, and the achievements they give |
+| `src-tauri/src/vault.rs` | Windows Credential Manager, where the keys of accounts are kept |
 | `src-tauri/src/history.rs`, `galaxy.rs` | Play from before Loadout: Steam's logs, screenshots and achievements, Windows' own count, GOG Galaxy's database |
 | `src-tauri/src/backup.rs` | Copies of saves and bringing one back. Where the saves are comes from `book.rs` |
 | `src-tauri/src/ubisoft.rs` | Ubisoft Connect's own cache: the games owned, installed or not |

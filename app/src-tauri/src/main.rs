@@ -22,6 +22,7 @@ mod stores;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod ubisoft;
 mod update;
+mod vault;
 mod vdf;
 mod watch;
 mod widget;
@@ -244,14 +245,35 @@ async fn steam_replay(app: AppHandle, year: u16) -> Res<Option<account::Replay>>
 
 /// Achievements of GOG, Epic, EA, Ubisoft or Xbox games. With `sign_in` the store's own page opens for the owner.
 #[tauri::command]
-async fn store_read(app: AppHandle, store: String, games: Vec<signin::Want>, sign_in: bool) -> Res<Option<signin::Got>> {
+async fn store_read(app: AppHandle, store: String, games: Vec<signin::Want>, how: Option<String>, pasted: Option<String>) -> Res<Option<signin::Got>> {
     let dir = data(&app)?;
-    tauri::async_runtime::spawn_blocking(move || signin::read(&app, &dir, &store, &games, sign_in)).await.map_err(say)?
+    tauri::async_runtime::spawn_blocking(move || {
+        let how = match (how.as_deref(), &pasted) {
+            (_, Some(t)) => signin::How::Pasted(t),
+            (Some("window"), _) => signin::How::Window,
+            (Some("browser"), _) => signin::How::Browser,
+            _ => signin::How::Quiet,
+        };
+        signin::read(&app, &dir, &store, &games, how)
+    }).await.map_err(say)?
+}
+
+/// Opens a store's sign-in in the owner's own browser.
+#[tauri::command(async)]
+fn store_page(store: String) -> Res<()> {
+    start(&signin::browser(&store)?, "", None)
+}
+
+/// Stops waiting for a sign-in.
+#[tauri::command(async)]
+fn store_stop(app: AppHandle, store: String) -> Res<()> {
+    signin::stop(&app, &store)
 }
 
 #[tauri::command]
 async fn store_forget(app: AppHandle, store: String) -> Res<()> {
-    tauri::async_runtime::spawn_blocking(move || signin::forget(&app, &store)).await.map_err(say)?
+    let dir = data(&app)?;
+    tauri::async_runtime::spawn_blocking(move || signin::forget(&app, &dir, &store)).await.map_err(say)?
 }
 
 /// Games of the Xbox app that were played on this PC, also the ones that were removed.
@@ -693,7 +715,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             boot, save, scan, achievements, steam_library, steam_wish, steam_forget, drives, accent, page, pick_folder, pick_game, look, missing, launch, reader, open_folder, watch_for, notify, at_login, report_here,
             frame::win, frame::win_place, frame::win_fit, update_look, update_get, update_ready, update_now,
-            steam_replay, history, saves, saves_left, book_search, book_named, local_unlocks, save_unlocks, deals_key, deals_read, picture_keep, setup_files, old_art, old_search, store_read, store_forget, xbox_past, backups, backup_make, backup_restore,
+            steam_replay, history, saves, saves_left, book_search, book_named, local_unlocks, save_unlocks, deals_key, deals_read, picture_keep, setup_files, old_art, old_search, store_read, store_page, store_stop, store_forget, xbox_past, backups, backup_make, backup_restore,
             widget::widget_set, widget::widget_get, widget::widget_size, widget::widget_place, widget::widget_do
         ])
         .on_window_event(|w, e| {

@@ -1,14 +1,14 @@
-//! Achievements of GOG, Epic, EA, Ubisoft and Xbox, through one sign-in on each store's own page in a window of its own.
-//! The password goes to the store only. What the store gives the page to work with stays in memory, is never written down,
-//! and is sent back to that same store and nowhere else.
+//! Achievements of GOG, Epic, EA, Ubisoft and Xbox, through one sign-in on each store's own page: in the owner's browser
+//! (Epic, GOG and Xbox) or in a window of its own. The password goes to the store only. What the store gives to work with
+//! stays in memory and is sent back to that same store and nowhere else. The key that renews it is kept in Windows
+//! Credential Manager (`vault.rs`), and turning the store off removes it.
 
-use crate::epic::base64;
 use crate::found::{str_of, Found};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -27,6 +27,17 @@ const UBI_APP: &str = "f68a4bb5-608a-4ff2-8123-be8ef797e0a6";
 /// Microsoft's own sign-in for Xbox. It ends on a bare page of theirs whose address carries the ticket, so it is known when it ended.
 const XBOX_LOGIN: &str = "https://login.live.com/oauth20_authorize.srf?client_id=000000004C12AE6F&redirect_uri=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf&response_type=token&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL";
 const XBOX_QUIET: &str = "https://login.live.com/oauth20_authorize.srf?client_id=000000004C12AE6F&redirect_uri=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf&response_type=token&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL&prompt=none";
+/// What Epic's launcher says of itself, as every open launcher for Epic does. It is not a secret of anyone's account.
+const EPIC_APP: &str = "34a02cf8f4414e29b15921876da36f9a:daafbccc737745039dffe53d94fc76cf";
+const EPIC_CODE: &str = "https://www.epicgames.com/id/api/redirect?clientId=34a02cf8f4414e29b15921876da36f9a&responseType=code";
+const EPIC_ASKS: &str = "https://launcher.store.epicgames.com/graphql";
+/// The same for GOG Galaxy.
+const GOG_APP: [(&str, &str); 2] = [("client_id", "46899977096215655"), ("client_secret", "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9")];
+const GOG_BACK: &str = "https://embed.gog.com/on_login_success?origin=client";
+const GOG_LOGIN: &str = "https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&response_type=code&layout=client2";
+const XBOX_APP: &str = "000000004C12AE6F";
+const XBOX_SCOPE: &str = "service::user.auth.xboxlive.com::MBI_SSL";
+const EA_LOGIN: &str = "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest";
 const EA_TOKEN: &str = "/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest&prompt=none";
 
 impl Store {
@@ -60,9 +71,9 @@ impl Store {
     }
     fn login(self) -> String {
         match self {
-            Gog => "https://www.gog.com/account/".into(),
-            Epic => "https://www.epicgames.com/id/login?redirectUrl=https%3A%2F%2Fstore.epicgames.com%2Fen-US%2F".into(),
-            Ea => "https://www.ea.com/login".into(),
+            Gog => GOG_LOGIN.into(),
+            Epic => "https://www.epicgames.com/id/login?redirectUrl=https%3A%2F%2Fwww.epicgames.com%2Fid%2Fapi%2Fredirect%3FclientId%3D34a02cf8f4414e29b15921876da36f9a%26responseType%3Dcode".into(),
+            Ea => EA_LOGIN.into(),
             Ubisoft => format!("https://connect.ubisoft.com/login?appId={UBI_APP}&genomeId=954e66a0-be1b-4aa0-9690-fb75201e4e9e&lang=en-US&nextUrl=https%3A%2F%2Fconnect.ubisoft.com%2Fsdk.html"),
             Xbox => XBOX_LOGIN.into(),
         }
@@ -70,8 +81,8 @@ impl Store {
     /// A page of the store that opens without asking anything.
     fn quiet(self) -> &'static str {
         match self {
-            Gog => "https://www.gog.com/account/",
-            Epic => "https://store.epicgames.com/en-US/",
+            Gog => GOG_LOGIN,
+            Epic => EPIC_CODE,
             Ea => "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest&prompt=none",
             Ubisoft => "https://connect.ubisoft.com/sdk.html",
             // the same page, which answers at once and never asks
@@ -81,8 +92,8 @@ impl Store {
     /// The one address whose page may answer.
     fn origin(self) -> &'static str {
         match self {
-            Gog => "https://www.gog.com",
-            Epic => "https://store.epicgames.com",
+            Gog => "https://embed.gog.com",
+            Epic => "https://www.epicgames.com",
             Ea => "https://accounts.ea.com",
             Ubisoft => "https://connect.ubisoft.com",
             Xbox => "https://login.live.com",
@@ -213,24 +224,6 @@ fn open(app: &AppHandle, label: &str, title: &str, url: &str, visible: bool) -> 
         .map_err(|e| e.to_string())
 }
 
-/// The account's number in the ticket that Epic's store keeps, `eg1~header.payload.signature`.
-fn epic_user(ticket: &str) -> Option<String> {
-    let part = ticket.split('.').nth(1)?.replace('-', "+").replace('_', "/");
-    let v: Value = serde_json::from_slice(&base64(part.as_bytes())).ok()?;
-    let id = str_of(&v, "sub");
-    (id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())).then_some(id)
-}
-
-fn gog_session(t: &str) -> Option<Session> {
-    let v: Value = serde_json::from_str(t).ok()?;
-    let one = |a: &str, b: &str| Some(str_of(&v, a)).filter(|s| !s.is_empty()).unwrap_or_else(|| str_of(&v, b));
-    let left = v["accessTokenExpires"].as_u64().or(v["access_token_expires"].as_u64()).unwrap_or(1800);
-    // some answers give how long it lasts, others give the moment it ends
-    let until = if left > 1_000_000_000 { left } else { now() + left };
-    let s = Session { token: one("accessToken", "access_token"), user: one("userId", "galaxyUserId"), id: String::new(), until };
-    (v["isLoggedIn"] != false && !s.token.is_empty() && !s.user.is_empty()).then_some(s)
-}
-
 fn ubi_session(t: &str) -> Option<Session> {
     let v: Value = serde_json::from_str(t).ok()?;
     let user = Some(str_of(&v, "userId")).filter(|u| !u.is_empty()).unwrap_or_else(|| str_of(&v, "profileId"));
@@ -249,17 +242,10 @@ fn ea_session(t: &str) -> Option<Session> {
 fn who(s: Store, w: &WebviewWindow) -> Option<Session> {
     const GET: &str = "const x=new XMLHttpRequest;x.open('GET',U,false);x.withCredentials=true;x.setRequestHeader('Accept','application/json');x.send();return x.responseText";
     match s {
-        Gog => gog_session(&page(w, s.origin(), &GET.replace("U,", "'https://menu.gog.com/v1/account/basic',"))?),
         Ea => ea_session(&page(w, s.origin(), &GET.replace("U,", &format!("'{EA_TOKEN}',")))?),
         Ubisoft => ubi_session(&page(w, s.origin(), "return localStorage.getItem('PRODloginData')||''")?),
-        // it answers with an address, and `enter` reads that
-        Xbox => None,
-        Epic => {
-            page(w, s.origin(), "return document.readyState=='loading'?'':'yes'")?;
-            let c = w.cookies_for_url(s.quiet().parse().ok()?).ok()?;
-            let user = c.iter().filter(|c| c.name() == "EPIC_EG1").find_map(|c| epic_user(c.value()))?;
-            Some(Session { user, until: now() + 3600, ..Default::default() })
-        }
+        // these answer with an address or a code, and `enter` reads that
+        Xbox | Epic | Gog => None,
     }
 }
 
@@ -273,73 +259,216 @@ fn say(app: &AppHandle, s: Store, step: &str, done: usize) {
     let _ = app.emit_to("main", "store", (id, step, done));
 }
 
-/// The owner is past Epic's sign-in page and on the store itself.
-fn past_login(s: Store, w: &WebviewWindow) -> bool {
-    s == Epic && w.url().is_ok_and(|u| u.host_str() == Some("store.epicgames.com"))
+/// The code at the end of a sign-in at Epic or GOG. `Some(None)` is the last page with nobody signed in.
+fn code_on(s: Store, w: &WebviewWindow) -> Option<Option<String>> {
+    let at = w.url().ok()?;
+    match s {
+        Epic if at.host_str() == Some("www.epicgames.com") && at.path() == "/id/api/redirect" => {
+            // asked again by the page, because a browser may show the answer in a way of its own
+            Some(code_of(s, &page(w, s.origin(), "const x=new XMLHttpRequest;x.open('GET',location.href,false);x.send();return x.responseText")?))
+        }
+        Gog if at.host_str() == Some("embed.gog.com") => code_of(s, at.as_str()).map(Some),
+        _ => None,
+    }
 }
 
-/// Epic keeps the owner signed in between visits, so its ticket may be here before any page opens.
-fn epic_knows(app: &AppHandle) -> bool {
-    let Some(main) = app.get_webview_window("main") else { return false };
-    let Ok(site) = Epic.quiet().parse() else { return false };
-    main.cookies_for_url(site).is_ok_and(|c| c.iter().any(|c| c.name() == "EPIC_EG1" && epic_user(c.value()).is_some()))
+/// Finds the code in what the owner pasted: Epic's whole page or GOG's whole address, or only the code itself.
+fn code_of(s: Store, text: &str) -> Option<String> {
+    let t = text.trim();
+    let code = match s {
+        Epic => {
+            let from = t.find('{').unwrap_or(0);
+            let to = t.rfind('}').map_or(t.len(), |i| i + 1);
+            t.get(from..to).and_then(|t| serde_json::from_str::<Value>(t).ok()).filter(Value::is_object).map_or_else(|| t.trim_matches('"').to_string(), |v| str_of(&v, "authorizationCode"))
+        }
+        Gog => match tauri::Url::parse(t) {
+            Ok(u) if u.host_str() == Some("embed.gog.com") => u.query_pairs().find(|(k, _)| k == "code")?.1.into_owned(),
+            Ok(_) => return None,
+            Err(_) => t.to_string(),
+        },
+        _ => return None,
+    };
+    let fits = match s {
+        Epic => code.len() == 32 && code.bytes().all(|c| c.is_ascii_hexdigit()),
+        _ => (20..1000).contains(&code.len()) && code.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'),
+    };
+    fits.then_some(code)
+}
+
+/// What Epic, GOG and Microsoft answer when they let someone in: a ticket, and the key for the next one.
+fn grant_session(s: Store, v: &Value) -> Option<Session> {
+    let user = num(&v[if s == Epic { "account_id" } else { "user_id" }]);
+    let left = v["expires_in"].as_u64().unwrap_or(1800);
+    let x = Session { token: str_of(v, "access_token"), user, id: str_of(v, "refresh_token"), until: now() + left };
+    let known = match s {
+        Epic => x.user.len() == 32 && x.user.bytes().all(|c| c.is_ascii_hexdigit()),
+        Gog => digits(&x.user),
+        _ => true,
+    };
+    (known && !x.token.is_empty()).then_some(x)
+}
+
+/// Asks the store for a ticket with a code or with the key kept from the last time. `Bad::Out` is a store that does not take it.
+fn grant(s: Store, data: &Path, kind: &str, what: (&str, &str)) -> Result<Session, Bad> {
+    let web = crate::net::direct();
+    let mut form = vec![("grant_type", kind), what];
+    let r = match s {
+        Epic => {
+            form.push(("token_type", "eg1"));
+            web.post("https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token").set("Authorization", &format!("Basic {}", base64_of(EPIC_APP.as_bytes()))).send_form(&form)
+        }
+        Gog => {
+            form.extend(GOG_APP);
+            form.push(("redirect_uri", GOG_BACK));
+            let mut r = web.get("https://auth.gog.com/token");
+            for (k, v) in &form {
+                r = r.query(k, v);
+            }
+            r.call()
+        }
+        Xbox => {
+            form.extend([("client_id", XBOX_APP), ("scope", XBOX_SCOPE)]);
+            web.post("https://login.live.com/oauth20_token.srf").send_form(&form)
+        }
+        _ => return Err(Bad::Out),
+    };
+    let v: Value = match r {
+        Ok(a) => a.into_json().map_err(|_| Bad::Other("the answer could not be read".into()))?,
+        Err(ureq::Error::Status(n, a)) => {
+            let v: Value = a.into_json().unwrap_or_default();
+            let why = [str_of(&v, "errorCode"), str_of(&v, "error")].into_iter().find(|e| !e.is_empty()).unwrap_or_default();
+            return Err(match why.rsplit('.').next().unwrap_or_default() {
+                "authorization_pending" | "slow_down" => Bad::None,
+                "corrective_action_required" => Bad::Other("Epic wants you to confirm something on your account first. Open epicgames.com, then sign in again".into()),
+                _ if n == 429 || n >= 500 => Bad::Other(format!("the store answered with error {n}")),
+                _ => Bad::Out,
+            });
+        }
+        // the address is left out: it carries the code
+        Err(ureq::Error::Transport(t)) => return Err(Bad::Other(format!("the store could not be reached ({})", t.kind()))),
+    };
+    let mut x = grant_session(s, &v).ok_or_else(|| Bad::Other("the answer could not be read".into()))?;
+    if !x.id.is_empty() {
+        if let Err(e) = crate::vault::set(data, s.name(), &x.id) {
+            // it still works until Loadout closes
+            note(s, &format!("the sign-in could not be kept: {e}"));
+        }
+    }
+    x.id.clear();
+    if s == Xbox { xbox_enter(&x.token).map_err(Bad::Other) } else { Ok(x) }
+}
+
+fn base64_of(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    b.chunks(3).flat_map(|c| {
+        let n = (c[0] as usize) << 16 | (*c.get(1).unwrap_or(&0) as usize) << 8 | *c.get(2).unwrap_or(&0) as usize;
+        (0..4).map(move |i| if i > c.len() { '=' } else { A[n >> (18 - 6 * i) & 63] as char })
+    }).collect()
+}
+
+/// Signs in with what was kept. `None` when nothing is kept, or when the store does not take it any more.
+fn renew(s: Store, data: &Path) -> Result<Option<Session>, String> {
+    let Some(key) = crate::vault::get(data, s.name()).filter(|_| matches!(s, Epic | Gog | Xbox)) else { return Ok(None) };
+    match grant(s, data, "refresh_token", ("refresh_token", &key)) {
+        Ok(x) => Ok(Some(x)),
+        Err(Bad::Other(e)) => Err(e),
+        Err(_) => {
+            crate::vault::forget(data, s.name());
+            Ok(None)
+        }
+    }
+}
+
+/// The page to open in the owner's own browser. Both end on a page that carries a code, which the owner pastes in Loadout.
+pub fn browser(store: &str) -> Result<String, String> {
+    match Store::of(store)? {
+        s @ (Epic | Gog) => Ok(s.login()),
+        _ => Err("This store does not let a browser sign in for Loadout".into()),
+    }
+}
+
+/// The owner changed their mind while Loadout waits.
+static STOP: AtomicBool = AtomicBool::new(false);
+pub fn stop(app: &AppHandle, store: &str) -> Result<(), String> {
+    STOP.store(true, Relaxed);
+    if let Some(w) = app.get_webview_window(Store::of(store)?.window()) {
+        let _ = w.destroy();
+    }
+    Ok(())
+}
+
+/// Microsoft's sign-in for a second device: the owner says yes in the browser, and nothing has to be copied.
+fn xbox_browser(app: &AppHandle, data: &Path) -> Result<Option<Session>, String> {
+    let far = |e: &str| format!("Microsoft could not be reached ({e})");
+    let v: Value = crate::net::direct().post("https://login.live.com/oauth20_connect.srf").send_form(&[("client_id", XBOX_APP), ("scope", XBOX_SCOPE), ("response_type", "device_code")]).map_err(|e| match e {
+        ureq::Error::Status(n, _) => far(&format!("error {n}")),
+        ureq::Error::Transport(t) => far(&t.kind().to_string()),
+    })?.into_json().map_err(|_| far("its answer could not be read"))?;
+    let (code, device) = (str_of(&v, "user_code"), str_of(&v, "device_code"));
+    if code.is_empty() || device.is_empty() || !code.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+        return Err(far("its answer could not be read"));
+    }
+    say(app, Xbox, &format!("code:{code}"), 0);
+    crate::start(&format!("https://login.live.com/oauth20_remoteconnect.srf?otc={code}"), "", None)?;
+    let end = Instant::now() + Duration::from_secs(v["expires_in"].as_u64().unwrap_or(900).min(900));
+    let step = v["interval"].as_u64().unwrap_or(5).clamp(3, 15) * 1000;
+    let mut lost = 0;
+    while Instant::now() < end {
+        for _ in 0..step / 250 {
+            std::thread::sleep(Duration::from_millis(250));
+            if STOP.load(Relaxed) {
+                return Ok(None);
+            }
+        }
+        match grant(Xbox, data, "urn:ietf:params:oauth:grant-type:device_code", ("device_code", &device)) {
+            Ok(x) => return Ok(Some(x)),
+            Err(Bad::None) => lost = 0,
+            Err(Bad::Out) => return Ok(None),
+            Err(Bad::Other(e)) => {
+                lost += 1;
+                if lost > 3 || e.contains("Xbox") {
+                    note(Xbox, &e);
+                    return Err(e);
+                }
+            }
+        }
+    }
+    Err("The sign-in took too long. Try again".into())
 }
 
 /// Opens the store and waits until it knows the owner. Visible, the owner has ten minutes and can close the window.
-fn enter(app: &AppHandle, s: Store, visible: bool) -> Result<Option<(WebviewWindow, Session)>, String> {
-    let label = s.window();
-    let w = open(app, label, &format!("Sign in to {}", s.name()), &if visible { s.login() } else { s.quiet().into() }, visible)?;
-    // EA hands out what is needed on a bare page, so a second window asks for it while the owner signs in on the first
-    let asks = if s == Ea && visible { open(app, "store-ea-ask", "EA", s.quiet(), false)? } else { w.clone() };
+fn enter(app: &AppHandle, data: &Path, s: Store, visible: bool) -> Result<Option<Session>, String> {
+    let w = open(app, s.window(), &format!("Sign in to {}", s.name()), &if visible { s.login() } else { s.quiet().into() }, visible)?;
     if visible {
         say(app, s, "wait", 0);
     }
+    let out = wait_for(app, data, s, &w, visible);
+    let _ = w.destroy();
+    out
+}
+
+fn wait_for(app: &AppHandle, data: &Path, s: Store, w: &WebviewWindow, visible: bool) -> Result<Option<Session>, String> {
     let end = Instant::now() + Duration::from_secs(if visible { 600 } else { 25 });
-    let (mut found, mut resumed, mut turn, mut wiped) = (None, false, 0, 0);
-    // when the store let the owner in, and its page still has to load
-    let mut let_in: Option<Instant> = None;
-    let step = Duration::from_millis(if matches!(s, Epic | Xbox) { 400 } else { 1500 });
-    while Instant::now() < end && app.get_webview_window(label).is_some() {
+    let (mut resumed, mut turn, mut wiped) = (false, 0, 0);
+    let step = Duration::from_millis(if matches!(s, Ubisoft) { 1500 } else { 400 });
+    while Instant::now() < end && app.get_webview_window(s.window()).is_some() {
         std::thread::sleep(step);
         turn += 1;
-        if s == Ea && visible && turn % 2 == 1 {
-            continue;
-        }
-        if visible && past_login(s, &w) {
-            let at = *let_in.get_or_insert_with(|| {
-                // nothing is left for the owner to do here, and the shop's front page only looks like something went wrong
-                let _ = w.hide();
-                say(app, s, "in", 0);
-                Instant::now()
-            });
-            if at.elapsed() > Duration::from_secs(45) && !w.is_visible().unwrap_or(true) {
-                let _ = w.show();
-            }
-        }
         if s == Xbox {
-            match xbox_end(&w) {
+            match xbox_end(w) {
                 Some(Ended::Ticket(ticket)) => {
                     let _ = w.hide();
-                    match xbox_enter(&ticket) {
-                        Ok(f) => found = Some(f),
-                        Err(e) => {
-                            note(s, &e);
-                            let _ = w.destroy();
-                            return Err(e);
-                        }
-                    }
-                    break;
+                    return xbox_enter(&ticket).map(Some).inspect_err(|e| note(s, e));
                 }
                 Some(Ended::No(why)) => {
                     // "access_denied" is the owner saying no. Anything else is worth telling
                     if visible {
                         note(s, &why);
                         if why != "access_denied" {
-                            let _ = w.destroy();
                             return Err(format!("Microsoft did not finish the sign-in ({why})"));
                         }
                     }
-                    break;
+                    return Ok(None);
                 }
                 // Microsoft wipes the address after a few seconds. Asked again, it answers at once
                 Some(Ended::Wiped) if wiped < 3 => {
@@ -348,49 +477,51 @@ fn enter(app: &AppHandle, s: Store, visible: bool) -> Result<Option<(WebviewWind
                     let _ = w.navigate(to.parse().map_err(|_| "bad address")?);
                 }
                 Some(Ended::Wiped) => {
-                    let _ = w.destroy();
                     note(s, "the ticket was gone each time");
                     return Err("Xbox signed you in, but its answer could not be read. Try again".into());
                 }
                 None => {}
             }
         }
-        found = who(s, &asks);
-        if found.is_some() {
-            break;
+        match code_on(s, w) {
+            Some(Some(code)) => {
+                let _ = w.hide();
+                return use_code(s, data, &code).map(Some);
+            }
+            Some(None) if !visible => return Ok(None),
+            _ => {}
+        }
+        if let Some(x) = who(s, w) {
+            return Ok(Some(x));
         }
         if s == Ubisoft && !visible && turn >= 2 {
             if !resumed {
-                if page(&w, s.origin(), "return localStorage.getItem('PRODrememberMe')?'yes':''").is_none() {
+                if page(w, s.origin(), "return localStorage.getItem('PRODrememberMe')?'yes':''").is_none() {
                     break;
                 }
                 resumed = true;
                 let _ = w.navigate(s.login().parse().map_err(|_| "bad address")?);
-            } else if page(&w, s.origin(), RESUME).as_deref() == Some("no") {
+            } else if page(w, s.origin(), RESUME).as_deref() == Some("no") {
                 break;
             }
         }
         // the page is there and nobody is signed in
-        if !visible && s != Ubisoft && turn >= match s { Epic => 30, Xbox => 40, _ => 6 } {
+        if !visible && s != Ubisoft && turn >= 40 {
             break;
         }
     }
-    if s == Ea && visible {
-        let _ = asks.destroy();
-    }
-    match found {
-        Some(f) => {
-            let _ = w.hide();
-            if visible && let_in.is_none() {
-                say(app, s, "in", 0);
-            }
-            Ok(Some((w, f)))
-        }
-        None => {
-            let _ = w.destroy();
-            Ok(None)
-        }
-    }
+    Ok(None)
+}
+
+fn use_code(s: Store, data: &Path, code: &str) -> Result<Session, String> {
+    grant(s, data, "authorization_code", ("code", code)).map_err(|e| {
+        let e = match e {
+            Bad::Other(e) => e,
+            _ => format!("{} did not take this code. It works once and for a few minutes, so open the page again", s.name()),
+        };
+        note(s, &e);
+        e
+    })
 }
 
 // ---------- what each store is asked ----------
@@ -489,10 +620,10 @@ fn gog(g: &Want, s: &Session, data: &Path) -> Result<Vec<Ach>, Bad> {
 }
 
 const EPIC_LIST: &str = "query Achievement($SandboxId: String!, $Locale: String!) { Achievement { productAchievementsRecordBySandbox(sandboxId: $SandboxId, locale: $Locale) { productId achievements { achievement { name hidden unlockedDisplayName unlockedDescription unlockedIconLink rarity { percent } } } } } }";
-const EPIC_MINE: &str = "query playerProfileAchievementsByProductId($EpicAccountId: String!, $ProductId: String!) { PlayerProfile { playerProfile(epicAccountId: $EpicAccountId) { productAchievements(productId: $ProductId) { ... on PlayerProductAchievementsResponseSuccess { data { playerAchievements { playerAchievement { achievementName unlocked unlockDate } } } } } } } }";
+const EPIC_MINE: &str = "query PlayerAchievement($EpicAccountId: String!, $SandboxId: String!) { PlayerAchievement { playerAchievementGameRecordsBySandbox(epicAccountId: $EpicAccountId, sandboxId: $SandboxId) { records { playerAchievements { playerAchievement { achievementName unlocked unlockDate } } } } } }";
 
 fn epic_list(all: &Value, mine: &Value) -> Vec<Ach> {
-    let at: HashMap<String, u64> = mine["data"]["PlayerProfile"]["playerProfile"]["productAchievements"]["data"]["playerAchievements"].as_array().into_iter().flatten().map(|a| &a["playerAchievement"]).filter(|a| a["unlocked"] == true).map(|a| (str_of(a, "achievementName"), unix(&str_of(a, "unlockDate")))).collect();
+    let at: HashMap<String, u64> = mine["data"]["PlayerAchievement"]["playerAchievementGameRecordsBySandbox"]["records"].as_array().into_iter().flatten().flat_map(|r| r["playerAchievements"].as_array().into_iter().flatten()).map(|a| &a["playerAchievement"]).filter(|a| a["unlocked"] == true).map(|a| (str_of(a, "achievementName"), unix(&str_of(a, "unlockDate")))).collect();
     all["data"]["Achievement"]["productAchievementsRecordBySandbox"]["achievements"].as_array().into_iter().flatten().map(|a| &a["achievement"]).map(|a| {
         let key = str_of(a, "name");
         Ach { name: str_of(a, "unlockedDisplayName"), desc: str_of(a, "unlockedDescription"), icon: https(&a["unlockedIconLink"]), pct: a["rarity"]["percent"].as_f64(), hidden: a["hidden"] == true, at: at.get(&key).copied(), key }
@@ -506,100 +637,41 @@ fn sandbox(launch: &str) -> Option<&str> {
     (rest.contains("%3A") && !space.is_empty() && space.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')).then_some(space)
 }
 
-/// Several questions at once, asked by the store's own page as it does for its achievements page.
-/// The page works through them by itself, and what is ready is picked up from it again and again.
-fn epic_ask(w: &WebviewWindow, all: &[(usize, &str, Value)], mut each: impl FnMut(usize)) -> Result<HashMap<usize, Result<Value, String>>, Bad> {
-    let mut out = HashMap::new();
-    if all.is_empty() {
-        return Ok(out);
-    }
-    let q: Vec<Value> = all.iter().map(|(i, q, v)| json!([i, json!({ "query": q, "variables": v }).to_string()])).collect();
-    let start = format!(
-        "const q={},o=window.__loadout={{r:{{}}}},one=async j=>{{const x=await fetch('/graphql',{{method:'POST',credentials:'include',headers:{{'Content-Type':'application/json'}},body:j[1]}});return[x.status,await x.text()]}},\
-         run=async()=>{{for(let j;j=q.shift();){{let a;try{{a=await one(j);if(a[0]==429){{await new Promise(k=>setTimeout(k,5000));a=await one(j)}}}}catch(e){{a=[0,'']}}o.r[j[0]]=a}}}};for(let i=0;i<{AT_ONCE};i++)run();return 'yes'",
-        json!(q)
-    );
-    let quiet = || Bad::Other("the store's page did not answer".into());
-    page(w, Epic.origin(), &start).ok_or_else(quiet)?;
-    let mut last = Instant::now();
-    while out.len() < all.len() {
-        std::thread::sleep(Duration::from_millis(250));
-        let got: HashMap<usize, (u16, String)> = page(w, Epic.origin(), "const o=window.__loadout,a=o.r;o.r={};return JSON.stringify(a)").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        if got.is_empty() {
-            if last.elapsed() > Duration::from_secs(25) {
-                return Err(quiet());
-            }
-            continue;
-        }
-        last = Instant::now();
-        for (i, (status, text)) in got {
-            each(i);
-            out.insert(i, match status {
-                200 => serde_json::from_str(&text).map_err(|_| "the answer could not be read".into()),
-                401 => return Err(Bad::Out),
-                0 => Err("the store could not be reached".into()),
-                n => Err(format!("the store answered with error {n}")),
-            });
-        }
-    }
-    Ok(out)
-}
-
 /// How many games a store is asked about at the same time.
 const AT_ONCE: usize = 4;
 
-fn epic(games: &[Want], s: &Session, w: &WebviewWindow, got: &mut Got, tell: impl Fn(usize)) -> Result<(), Bad> {
-    let lists: Vec<_> = games.iter().enumerate().filter_map(|(i, g)| Some((i, EPIC_LIST, json!({ "SandboxId": sandbox(&g.launch)?, "Locale": "en" })))).collect();
-    let bad = |got: &mut Got, e: String| {
-        note(Epic, &e);
-        got.failed += 1;
-        got.why = e;
-    };
-    let mut done = games.len() - lists.len();
-    let mut all = HashMap::new();
-    let mut mine = Vec::new();
-    for (i, a) in epic_ask(w, &lists, |_| {})? {
-        let v = match a {
-            Ok(v) => v,
-            Err(e) => {
-                bad(got, e);
-                done += 1;
-                continue;
-            }
-        };
-        let product = str_of(&v["data"]["Achievement"]["productAchievementsRecordBySandbox"], "productId");
-        if product.is_empty() {
-            if v["errors"].is_array() && v["data"].is_null() {
-                bad(got, "the store did not understand the question".into());
-            }
-            done += 1;
-            continue;
+/// A question to the address that Epic's own launcher asks. It gives the list of a game to anyone, and the owner's part with their ticket.
+fn epic_ask(q: &str, v: Value, s: Option<&Session>) -> Result<Value, Bad> {
+    let mut turn = 0;
+    loop {
+        // this address only talks to what calls itself a launcher
+        let mut r = crate::net::direct().post(EPIC_ASKS).set("User-Agent", concat!("EpicGamesLauncher Loadout/", env!("CARGO_PKG_VERSION")));
+        if let Some(s) = s {
+            r = r.set("Authorization", &format!("Bearer {}", s.token));
         }
-        mine.push((i, EPIC_MINE, json!({ "EpicAccountId": s.user, "ProductId": product })));
-        all.insert(i, v);
-    }
-    tell(done);
-    let part = epic_ask(w, &mine, |_| {
-        done += 1;
-        tell(done);
-    })?;
-    for (i, a) in part {
-        match a {
-            // without the owner's part every game would look untouched
-            Ok(m) if m["data"]["PlayerProfile"]["playerProfile"]["productAchievements"].is_object() => {
-                let l = epic_list(&all[&i], &m);
-                if !l.is_empty() {
-                    got.lists.insert(games[i].id.clone(), l);
-                }
-            }
-            Ok(_) => bad(got, "Epic did not share your achievements. Check that your Epic profile shows them".into()),
-            Err(e) => bad(got, e),
+        turn += 1;
+        match ask(r, Some(json!({ "query": q, "variables": v }))) {
+            Err(Bad::Other(e)) if e.ends_with("429") && turn < 4 => std::thread::sleep(Duration::from_secs(5 * turn)),
+            // without a ticket nobody can be signed out
+            Err(Bad::Out) if s.is_none() => return Err(Bad::Other("the store refused the question".into())),
+            Ok(v) if v["data"].is_null() => return Err(Bad::Other("the store did not understand the question".into())),
+            a => return a,
         }
     }
-    if got.lists.is_empty() && got.failed >= 3 {
-        return Err(Bad::Other(got.why.clone()));
+}
+
+fn epic(g: &Want, s: &Session) -> Result<Vec<Ach>, Bad> {
+    let space = sandbox(&g.launch).ok_or(Bad::None)?;
+    let all = epic_ask(EPIC_LIST, json!({ "SandboxId": space, "Locale": "en" }), None)?;
+    if all["data"]["Achievement"]["productAchievementsRecordBySandbox"]["achievements"].as_array().is_none_or(|a| a.is_empty()) {
+        return Err(Bad::None);
     }
-    Ok(())
+    let mine = epic_ask(EPIC_MINE, json!({ "EpicAccountId": s.user, "SandboxId": space }), Some(s))?;
+    // without the owner's part every game would look untouched
+    if !mine["data"]["PlayerAchievement"]["playerAchievementGameRecordsBySandbox"].is_object() {
+        return Err(Bad::Other("Epic did not share your achievements".into()));
+    }
+    Ok(epic_list(&all, &mine))
 }
 
 const EA_OWNED: &str = "query GetOwnedGameProducts($locale: Locale!, $entitlementEnabled: Boolean!, $storefronts: [UserGameProductStorefront!]!, $type: [GameProductType!]!, $platforms: [GamePlatform!]!, $limit: Int!) { me { player { psd } ownedGameProducts(locale: $locale entitlementEnabled: $entitlementEnabled storefronts: $storefronts type: $type platforms: $platforms paging: { limit: $limit }) { items { originOfferId product { id name gameSlug baseItem { gameType } } } } } }";
@@ -864,51 +936,57 @@ fn each(s: Store, games: &[Want], got: &mut Got, tell: impl Fn(usize) + Sync, on
     stop.into_inner().unwrap_or_else(|e| e.into_inner()).map_or(Ok(()), Err)
 }
 
-/// Epic answers only to its own page, so its hidden window stays for a while between two groups of games.
-static EPIC_AT: Mutex<Option<Instant>> = Mutex::new(None);
-fn epic_later(app: &AppHandle) {
-    *hold(&EPIC_AT) = Some(Instant::now());
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(40));
-        let _one = hold(&ONE);
-        let idle = hold(&EPIC_AT).is_some_and(|t| t.elapsed() >= Duration::from_secs(39));
-        if let Some(w) = app.get_webview_window(Epic.window()).filter(|_| idle) {
-            let _ = w.destroy();
-        }
-    });
+/// How the owner wants to sign in. Nobody is asked anything with `Quiet`.
+#[derive(Clone, Copy)]
+pub enum How<'a> {
+    Quiet,
+    Window,
+    Browser,
+    /// What the owner pasted from the browser.
+    Pasted(&'a str),
 }
 
-/// The achievements of these games as the store has them. `None` when the owner is not signed in, or closed the window.
-pub fn read(app: &AppHandle, data: &Path, store: &str, games: &[Want], sign_in: bool) -> Result<Option<Got>, String> {
+/// The achievements of these games as the store has them. `None` when the owner is not signed in, or gave up.
+pub fn read(app: &AppHandle, data: &Path, store: &str, games: &[Want], how: How) -> Result<Option<Got>, String> {
     let s = Store::of(store)?;
     let _one = hold(&ONE);
+    STOP.store(false, Relaxed);
     let had = hold(&KNOWN).as_ref().and_then(|k| k.get(&s).cloned()).filter(|k| k.until > now() + 60);
-    let kept = app.get_webview_window(s.window()).filter(|_| s == Epic && !sign_in);
-    let quiet = sign_in && s == Epic && epic_knows(app);
-    let (w, mut ses) = match (had, kept) {
-        (Some(h), Some(w)) => (Some(w), h),
-        (Some(h), None) if s != Epic => (None, h),
-        _ => match (if quiet { enter(app, s, false)? } else { None }).map_or_else(|| enter(app, s, sign_in), |x| Ok(Some(x)))? {
-            Some((w, n)) => (Some(w), n),
-            None => return Ok(None),
+    let old = had.is_some();
+    let ses = match (how, had) {
+        (How::Pasted(t), _) => Some(use_code(s, data, &code_of(s, t).ok_or("This is not what the page showed. Copy all of it and paste it here")?)?),
+        (How::Browser, _) if s == Xbox => xbox_browser(app, data)?,
+        (How::Browser, _) => return Err("This store does not let a browser sign in for Loadout".into()),
+        (How::Window, _) => enter(app, data, s, true)?,
+        (How::Quiet, Some(h)) => Some(h),
+        (How::Quiet, None) => match renew(s, data)? {
+            Some(x) => Some(x),
+            None => enter(app, data, s, false)?,
         },
     };
-    if s != Epic {
-        if let Some(w) = &w {
-            let _ = w.destroy();
-        }
-    }
-    if sign_in {
+    let Some(ses) = ses else { return Ok(None) };
+    if !matches!(how, How::Quiet) {
         say(app, s, "in", 0);
     }
+    let got = read_with(app, data, s, games, &ses)?;
+    if got.is_some() || !old {
+        return Ok(got);
+    }
+    // the ticket was from before and the store ended it early. The key may still give a new one
+    match renew(s, data)? {
+        Some(x) => read_with(app, data, s, games, &x),
+        None => Ok(None),
+    }
+}
+
+fn read_with(app: &AppHandle, data: &Path, s: Store, games: &[Want], ses: &Session) -> Result<Option<Got>, String> {
     let mut got = Got::default();
     let tell = |n: usize| say(app, s, "read", n);
     let end = (|| match s {
-        Gog => each(s, games, &mut got, tell, |g| gog(g, &ses, data)),
-        Epic => epic(games, &ses, w.as_ref().ok_or(Bad::Out)?, &mut got, tell),
+        Gog => each(s, games, &mut got, tell, |g| gog(g, ses, data)),
+        Epic => each(s, games, &mut got, tell, |g| epic(g, ses)),
         Ea => {
-            let v = ea_ask(EA_OWNED, json!({ "locale": "DEFAULT", "entitlementEnabled": false, "storefronts": ["EA"], "type": ["DIGITAL_FULL_GAME", "PACKAGED_FULL_GAME"], "platforms": ["PC"], "limit": 9999 }), &ses)?;
+            let v = ea_ask(EA_OWNED, json!({ "locale": "DEFAULT", "entitlementEnabled": false, "storefronts": ["EA"], "type": ["DIGITAL_FULL_GAME", "PACKAGED_FULL_GAME"], "platforms": ["PC"], "limit": 9999 }), ses)?;
             let (psd, own) = (num(&v["data"]["me"]["player"]["psd"]), ea_owned(&v));
             if psd.is_empty() {
                 return Err(Bad::Out);
@@ -917,20 +995,20 @@ pub fn read(app: &AppHandle, data: &Path, store: &str, games: &[Want], sign_in: 
             got.games = own.iter().filter(|(o, n)| !known.contains(o) && !known.contains(&plain(n))).map(|(o, n)| Found { src: "ea", id: o.clone(), name: n.clone(), launch: format!("origin2://game/launch?offerIds={o}"), ..Default::default() }).collect();
             each(s, games, &mut got, tell, |g| {
                 let offer = own.iter().find(|(o, n)| *o == g.num || plain(n) == plain(&g.name)).map(|o| o.0.clone()).ok_or(Bad::None)?;
-                Ok(ea_list(&ea_ask(EA_LIST, json!({ "offerId": offer, "playerPsd": psd, "locale": "US" }), &ses)?))
+                Ok(ea_list(&ea_ask(EA_LIST, json!({ "offerId": offer, "playerPsd": psd, "locale": "US" }), ses)?))
             })
         }
         Xbox => {
-            let all = xbox_history(&ses)?;
+            let all = xbox_history(ses)?;
             got.times = games.iter().filter_map(|g| xbox_title(g, &all).map(|t| (g.id.clone(), (t.minutes, t.last)))).collect();
-            let end = each(s, games, &mut got, tell, |g| xbox(&xbox_title(g, &all).ok_or(Bad::None)?.id, &ses));
+            let end = each(s, games, &mut got, tell, |g| xbox(&xbox_title(g, &all).ok_or(Bad::None)?.id, ses));
             got.played = all;
             end
         }
         Ubisoft => {
             let web = crate::net::direct();
             // the page's ticket is for the page: Ubisoft gives another one for its games
-            let r = ask(ubi(web.put(&format!("{UBI}v3/profiles/sessions")), &ses).set("Ubi-RequestedPlatformType", "uplay"), Some(json!({ "rememberMe": false })))?;
+            let r = ask(ubi(web.put(&format!("{UBI}v3/profiles/sessions")), ses).set("Ubi-RequestedPlatformType", "uplay"), Some(json!({ "rememberMe": false })))?;
             let new = ubi_session(&r.to_string()).ok_or(Bad::Out)?;
             let at = ubi_spaces(&ask(ubi(web.get("https://api-ubiservices.ubi.com/v1/profiles/me/global/ubiconnect/entitlement/api/entitlements"), &new), None)?);
             each(s, games, &mut got, tell, |g| {
@@ -940,12 +1018,9 @@ pub fn read(app: &AppHandle, data: &Path, store: &str, games: &[Want], sign_in: 
             })
         }
     })();
-    if let Some(w) = w {
-        if s == Epic && end.is_ok() { epic_later(app) } else { let _ = w.destroy(); }
-    }
     match end {
         Ok(()) => {
-            hold(&KNOWN).get_or_insert_default().insert(s, std::mem::take(&mut ses));
+            hold(&KNOWN).get_or_insert_default().insert(s, ses.clone());
             Ok(Some(got))
         }
         Err(Bad::Out) => {
@@ -964,8 +1039,9 @@ pub fn read(app: &AppHandle, data: &Path, store: &str, games: &[Want], sign_in: 
 }
 
 /// Forgets the sign-in: the store's cookies, and what its page kept.
-pub fn forget(app: &AppHandle, store: &str) -> Result<(), String> {
+pub fn forget(app: &AppHandle, data: &Path, store: &str) -> Result<(), String> {
     let s = Store::of(store)?;
+    STOP.store(true, Relaxed);
     let _one = hold(&ONE);
     if let Some(k) = hold(&KNOWN).as_mut() {
         k.remove(&s);
@@ -973,6 +1049,7 @@ pub fn forget(app: &AppHandle, store: &str) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(s.window()) {
         let _ = w.destroy();
     }
+    crate::vault::forget(data, s.name());
     if s == Ubisoft {
         let w = open(app, s.window(), "Ubisoft", s.quiet(), false)?;
         for _ in 0..8 {
@@ -1003,15 +1080,53 @@ mod tests {
 
     #[test]
     fn who_is_signed_in() {
-        // {"sub":"0123456789abcdef0123456789abcdef"}
-        assert_eq!(epic_user("eg1~aa.eyJzdWIiOiIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9.zz").as_deref(), Some("0123456789abcdef0123456789abcdef"));
-        assert!(epic_user("eg1~aa.e30.zz").is_none() && epic_user("").is_none());
-        let g = gog_session(r#"{"isLoggedIn":true,"userId":"48","accessToken":"t","accessTokenExpires":3600}"#).unwrap();
+        let e = grant_session(Epic, &v(r#"{"access_token":"eg1~a","expires_in":28800,"refresh_token":"eg1~b","account_id":"0123456789abcdef0123456789abcdef"}"#)).unwrap();
+        assert!(e.token == "eg1~a" && e.id == "eg1~b" && e.until > now() + 28000);
+        let g = grant_session(Gog, &v(r#"{"access_token":"t","expires_in":3600,"user_id":"48","refresh_token":"r"}"#)).unwrap();
         assert!(g.user == "48" && g.until > now() + 3000 && g.until < now() + 4000);
-        assert!(gog_session(r#"{"isLoggedIn":false}"#).is_none() && gog_session("<html>").is_none());
+        for bad in ["{}", r#"{"access_token":"t"}"#, r#"{"access_token":"","user_id":"48","account_id":"x"}"#] {
+            assert!(grant_session(Gog, &v(bad)).is_none() && grant_session(Epic, &v(bad)).is_none(), "{bad}");
+        }
         assert!(ubi_session(r#"{"ticket":"t","sessionId":"s","userId":"u","expiration":"2099-01-02T03:04:05.1234567Z"}"#).is_some());
         assert!(ubi_session(r#"{"ticket":"t","sessionId":"s","userId":"u","expiration":"2020-01-02T03:04:05Z"}"#).is_none(), "an old one");
         assert!(ea_session(r#"{"error":"login_required"}"#).is_none() && ea_session(r#"{"access_token":"x","expires_in":"3599"}"#).is_some());
+    }
+
+    #[test]
+    fn the_code_from_the_browser() {
+        let c = "0123456789abcdef0123456789abcdef";
+        let whole = format!(r#"{{"warning":"Do not share","redirectUrl":"https://localhost/launcher/authorized?code={c}","authorizationCode":"{c}","exchangeCode":null,"sid":null}}"#);
+        for t in [whole.as_str(), &format!("Pretty-print\n{whole}\n"), &format!(" {c} "), &format!("\"{c}\"")] {
+            assert_eq!(code_of(Epic, t).as_deref(), Some(c), "{t}");
+        }
+        for t in ["", "}{", "hello", r#"{"authorizationCode":null}"#] {
+            assert!(code_of(Epic, t).is_none(), "{t}");
+        }
+        let g = "abc_DEF-0123456789abcdefgh";
+        assert_eq!(code_of(Gog, &format!("https://embed.gog.com/on_login_success?origin=client&code={g}")).as_deref(), Some(g));
+        assert_eq!(code_of(Gog, g).as_deref(), Some(g));
+        for t in ["", "https://embed.gog.com/on_login_success?origin=client", "https://evil.example/?code=abc_DEF-0123456789abcdefgh", "two words that are long enough"] {
+            assert!(code_of(Gog, t).is_none(), "{t}");
+        }
+        assert_eq!((base64_of(b"a"), base64_of(b"ab"), base64_of(b"abc:")), ("YQ==".into(), "YWI=".into(), "YWJjOg==".into()));
+    }
+
+    /// `cargo test real_stores -- --ignored`: asks the real addresses, without an account.
+    #[test]
+    #[ignore]
+    fn real_stores_answer() {
+        let t = Tmp::new("grant");
+        for s in [Epic, Gog, Xbox] {
+            for (kind, k) in [("refresh_token", "refresh_token"), ("authorization_code", "code")] {
+                assert_eq!(grant(s, &t.0, kind, (k, "0123456789abcdef0123456789abcdef")).err(), Some(Bad::Out), "{} {kind}", s.name());
+            }
+        }
+        let all = epic_ask(EPIC_LIST, json!({ "SandboxId": "9773aa1aa54f4f7b80e44bef04986cea", "Locale": "en" }), None).unwrap();
+        let l = epic_list(&all, &Value::Null);
+        assert!(l.len() > 10 && l.iter().all(|a| !a.name.is_empty() && a.at.is_none()));
+        let nobody = Session { token: "x".into(), user: "0123456789abcdef0123456789abcdef".into(), ..Default::default() };
+        println!("epic, a wrong ticket: {:?}", epic_ask(EPIC_MINE, json!({ "EpicAccountId": nobody.user, "SandboxId": "9773aa1aa54f4f7b80e44bef04986cea" }), Some(&nobody)));
+        println!("epic, no ticket: {:?}", epic_ask(EPIC_MINE, json!({ "EpicAccountId": nobody.user, "SandboxId": "9773aa1aa54f4f7b80e44bef04986cea" }), None));
     }
 
     #[test]
@@ -1019,7 +1134,7 @@ mod tests {
         let g = gog_list(&v(r#"{"items":[{"achievement_id":"5","achievement_key":"WIN","name":"Winner","description":"Win once","image_url_unlocked":"https://images.gog.com/a.jpg","visible":true,"rarity":12.5,"date_unlocked":"2024-03-01T10:00:00+0000"},{"achievement_id":"6","name":"Secret","visible":false,"date_unlocked":null}]}"#));
         assert_eq!((g.len(), g[0].key.as_str(), g[0].at, g[0].pct, g[1].hidden, g[1].at), (2, "WIN", Some(1_709_287_200), Some(12.5), true, None));
         let all = v(r#"{"data":{"Achievement":{"productAchievementsRecordBySandbox":{"productId":"p","achievements":[{"achievement":{"name":"A1","hidden":false,"unlockedDisplayName":"First","unlockedDescription":"d","unlockedIconLink":"https://x/i.png","rarity":{"percent":3.2}}},{"achievement":{"name":"A2","hidden":true,"unlockedDisplayName":"Second"}}]}}}}"#);
-        let mine = v(r#"{"data":{"PlayerProfile":{"playerProfile":{"productAchievements":{"data":{"playerAchievements":[{"playerAchievement":{"achievementName":"A2","unlocked":true,"unlockDate":"2024-03-01T10:00:00.000Z"}},{"playerAchievement":{"achievementName":"A1","unlocked":false}}]}}}}}}"#);
+        let mine = v(r#"{"data":{"PlayerAchievement":{"playerAchievementGameRecordsBySandbox":{"records":[{"playerAchievements":[{"playerAchievement":{"achievementName":"A2","unlocked":true,"unlockDate":"2024-03-01T10:00:00.000Z"}},{"playerAchievement":{"achievementName":"A1","unlocked":false}}]}]}}}}"#);
         let e = epic_list(&all, &mine);
         assert_eq!((e[0].at, e[1].at, e[0].name.as_str(), e[1].hidden), (None, Some(1_709_287_200), "First", true));
         let a = ea_list(&v(r#"{"data":{"achievements":[{"id":"x","achievements":[{"id":"1","name":"One","description":"d","awardCount":1,"date":"2024-03-01T10:00:00.000Z"},{"id":"2","name":"Two","awardCount":0,"date":"1970-01-01T00:00:00Z"}]}]}}"#));

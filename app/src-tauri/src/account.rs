@@ -43,6 +43,23 @@ fn signed_in(w: &WebviewWindow) -> bool {
     w.cookies_for_url(url).map(|c| c.iter().any(|c| c.name() == "steamLoginSecure")).unwrap_or(false)
 }
 
+/// Steam's guard answers with a bare page of its own instead of the store. That says nothing about the sign-in.
+fn denied(w: &WebviewWindow) -> bool {
+    let (send, got) = mpsc::channel();
+    let js = "location.origin==='https://store.steampowered.com'&&(document.title==='Access Denied'||/^\\s*Access Denied/.test(document.body?.innerText||'')&&document.body.innerText.length<600)";
+    w.eval_with_callback(js, move |a| drop(send.send(a))).is_ok() && got.recv_timeout(Duration::from_secs(4)).is_ok_and(|a| a == "true")
+}
+
+fn cache(app: &AppHandle) -> std::path::PathBuf {
+    crate::data(app).map(|d| d.join("cache")).unwrap_or_default()
+}
+
+const HOST: &str = "store.steampowered.com";
+fn later(app: &AppHandle) -> String {
+    crate::net::refused(&cache(app), HOST);
+    "Steam is refusing this PC for now, usually after too many requests. Loadout stopped asking. Try again in an hour".into()
+}
+
 fn open(app: &AppHandle, visible: bool) -> Result<WebviewWindow, String> {
     if let Some(w) = app.get_webview_window(WINDOW) {
         if visible {
@@ -74,11 +91,18 @@ fn done(answer: &str) -> bool {
 /// Opens the store out of sight, and waits until it knows the owner. Nothing comes back when the sign-in is over.
 fn quietly<T>(app: &AppHandle, work: impl FnOnce(&WebviewWindow) -> T) -> Result<Option<T>, String> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if crate::net::wait(&cache(app), HOST) > 0 {
+        return Err("Steam asked this PC to wait".into());
+    }
     let w = open(app, false)?;
     let end = Instant::now() + Duration::from_secs(30);
     let mut ready = false;
     while !ready && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(1000));
+        if denied(&w) {
+            let _ = w.destroy();
+            return Err(later(app));
+        }
         let there = w.url().is_ok_and(|u| u.path().starts_with("/about"));
         if there && !signed_in(&w) {
             break;
@@ -139,14 +163,23 @@ pub fn wish(app: &AppHandle, changes: &[(u32, bool)]) -> Result<Option<Vec<u32>>
 /// Without it, answers only if an earlier sign-in still holds.
 pub fn read(app: &AppHandle, visible: bool) -> Result<Option<Library>, String> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    // the owner may always try. What the app does out of sight waits
+    if !visible && crate::net::wait(&cache(app), HOST) > 0 {
+        return Err("Steam asked this PC to wait".into());
+    }
     let w = open(app, visible)?;
     let end = Instant::now() + Duration::from_secs(if visible { 600 } else { 30 });
     let mut found = None;
     while Instant::now() < end && app.get_webview_window(WINDOW).is_some() {
         std::thread::sleep(Duration::from_millis(1500));
+        if denied(&w) {
+            let _ = w.destroy();
+            return Err(later(app));
+        }
         if signed_in(&w) {
             found = ask(&w);
             if found.is_some() {
+                crate::net::answered(&cache(app), HOST);
                 break;
             }
         } else if !visible && w.url().is_ok_and(|u| u.path().starts_with("/about")) && Instant::now() + Duration::from_secs(20) < end {

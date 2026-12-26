@@ -1018,3 +1018,5 @@ dialog.d-tour{width:min(1120px,calc(100vw - 32px));max-width:none;padding:0;over
 .fyr{flex:1;display:flex;align-items:center;gap:14px}.fyr h2{font-size:clamp(40px,3.6vw,68px);line-height:1;letter-spacing:-.045em;font-variant-numeric:tabular-nums}.fyr .btn[disabled]{opacity:.3}.fyr p{margin-inline-start:6px}
 @media(max-width:1080px){.pov{grid-template-columns:minmax(0,1fr)}.scl{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(max-width:700px){.yrg:not(.yrs1){grid-template-columns:repeat(6,minmax(0,1fr))}.scl{grid-template-columns:1fr 1fr}.yrs>.head{display:grid}.fyr p{display:none}}
 @media(prefers-reduced-motion:reduce){.yr1,.yrc>i{transition:none}}
+/* pasting what a store showed in the browser */
+.pst{display:grid;gap:12px;max-width:560px;padding-block:6px}.pst kbd{white-space:nowrap}.lnks{display:flex;flex-wrap:wrap;gap:4px 18px}[data-read] .lnks{margin-top:4px}[data-read] b{color:var(--ink);letter-spacing:.08em;user-select:text}

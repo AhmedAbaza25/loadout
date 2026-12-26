@@ -553,6 +553,7 @@ const HOST = (() => {
     app.sync(); app.save(); draw(0);
   }
 
+  /* Steam lets a PC ask about 200 times in 5 minutes and then refuses its whole store, the sign-in window too. The wait after a refusal is in net.rs */
   /* ---------- a slow, polite line of details to read. 1 is what the owner looks at now, 3 can wait ---------- */
   // a page that Steam would not send again keeps its old date, so when it was last asked is kept apart. Without it the same page is asked for without end
   const queue = new Map, tried = {}; let busyQ = 0, hold = 0;
@@ -565,7 +566,7 @@ const HOST = (() => {
       if (hold > Date.now()) await sleep(Math.min(5000, hold - Date.now()));
       if (hold > Date.now()) continue;
       queue.delete(k);
-      try { const asked = await details(k, Math.round(age / 1000)); if (rank < 2 || !queue.size) draw(asked ? 500 : 900); else lazy(); if (asked) await sleep(1400) } catch (e) { hold = Date.now() + 6e4; if (!navigator.onLine) break; if (e != 'gone') queue.set(k, { rank: 3, age }) }
+      try { const asked = await details(k, Math.round(age / 1000)); if (rank < 2 || !queue.size) draw(asked ? 500 : 900); else lazy(); if (asked) await sleep(2200) } catch (e) { hold = Date.now() + 6e4; if (!navigator.onLine) break; if (e != 'gone') queue.set(k, { rank: 3, age }) }
     }
     busyQ = 0; jobEnd('details');
   }
@@ -676,7 +677,7 @@ const HOST = (() => {
   }
   /* how far a reading is, from the store itself */
   const stores = new Map, steps = {};
-  const readLine = k => { const r = reads[k]; return r ? `Reading your achievements${r.of > 1 ? `, ${r.n} of ${r.of} games` : ''}<span class="meter mini"><i style="width:${r.of ? Math.max(3, r.n / r.of * 100) : 3}%"></i></span>` : steps[k] == 'wait' ? `Waiting for you in the ${app.SRC[k]} window` : 'Signed in. Asking for your games' };
+  const readLine = k => { const r = reads[k]; return r ? `Reading your achievements${r.of > 1 ? `, ${r.n} of ${r.of} games` : ''}<span class="meter mini"><i style="width:${r.of ? Math.max(3, r.n / r.of * 100) : 3}%"></i></span>` : steps[k]?.startsWith('code:') ? `Say yes in your browser. The code there is <b>${steps[k].slice(5).replace(/[^\w-]/g, '')}</b>${other(k)}` : steps[k] == 'wait' ? pasting[k] ? 'Signing in' : BROWSER.includes(k) ? `Opening the ${app.SRC[k]} sign-in` : `Waiting for you in the ${app.SRC[k]} window` : 'Signed in. Asking for your games' };
   event.listen('store', ({ payload: [k, step, n] }) => { if (!live()) return; if (step == 'read') return stores.get(k)?.(n); steps[k] = step; const e = document.querySelector(`[data-read="${k}"]`); if (e) e.innerHTML = readLine(k) });
   /* reads them in small groups, the last played first. Games the store has no list for are asked about again after a month */
   async function readStore(k, only) {
@@ -686,7 +687,7 @@ const HOST = (() => {
     reads[k] = { n: 0, of: l.length, at: 0 }; const name = app.SRC[k], tell = () => { job('in-' + k, name, l.length > 1 ? 'Reading your achievements' : l[0]?.name || '', reads[k].n, l.length); const e = document.querySelector(`[data-read="${k}"]`); if (e) e.innerHTML = readLine(k) }; stores.set(k, n => { if (reads[k]) { reads[k].n = Math.min(l.length, reads[k].at + n); tell() } }); tell(); draw(0);
     try {
       for (let i = 0; i < Math.max(l.length, 1); i += 25) {
-        const part = l.slice(i, i + 25), r = await run('store_read', { store: k, games: part, signIn: false });
+        const part = l.slice(i, i + 25), r = await run('store_read', { store: k, games: part });
         if (!r) { st.late = 1; break } if (all && !only && i + 25 >= l.length) st.full = Date.now();
         delete st.late; st.at = Date.now(); st.why = r.failed ? r.why : '';
         for (const [id, a] of Object.entries(r.lists)) for (const x of storeList(k, id, a)) fresh.push([app.game(id), x]);
@@ -701,14 +702,31 @@ const HOST = (() => {
     } catch (e) { st.why = String(e) } finally { delete reads[k]; stores.delete(k); jobEnd('in-' + k); facts.keep('_none', kept._none); if (kept._past) facts.keep('_past', kept._past); app.sync(); app.save(); draw(0) }
     return fresh;
   }
-  async function storeIn(k) {
-    if (app.busy['in' + k]) return; app.busy['in' + k] = 1; steps[k] = 'wait'; app.render(1);
+  /* Epic, GOG and Xbox let the owner sign in where their passwords already are: in their own browser. Xbox answers by itself.
+     Epic and GOG end on a page with a code, and the owner pastes it here. The other stores have a window of their own */
+  const BROWSER = ['epic', 'gog', 'xbox'], pasting = {};
+  async function storeIn(k, how = BROWSER.includes(k) ? 'browser' : 'window') {
+    if (how != 'browser' && pasting[k]) delete pasting[k]; else if (how == 'browser' && k != 'xbox') { for (const o in pasting) delete pasting[o]; pasting[k] = 1; app.render(1); return run('store_page', { store: k }).then(() => document.querySelector(`[data-paste="${k}"]`)?.focus(), e => { delete pasting[k]; app.render(1); app.toast(String(e)) }) }
+    if (app.busy['in' + k]) { if (!steps[k]?.startsWith('code:') || how != 'window') return; await storeStop(k); while (app.busy['in' + k]) await sleep(100) }
+    await storeGo(k, { how });
+  }
+  const storeStop = k => { const had = app.busy['in' + k]; delete pasting[k]; quit[k] = 1; app.render(1); return had ? run('store_stop', { store: k }).catch(() => {}) : null }, quit = {};
+  async function storeGo(k, ask) {
+    app.busy['in' + k] = 1; steps[k] = 'wait'; delete quit[k]; app.render(1);
     try {
-      const r = await run('store_read', { store: k, games: [], signIn: true });
-      if (!r) return app.toast(`${app.SRC[k]} sign-in was closed`);
+      const r = await run('store_read', { store: k, games: [], ...ask });
+      if (!r) return quit[k] || app.toast(`${app.SRC[k]} sign-in was closed`); delete pasting[k];
       (S().told.in ??= {})[k] = { at: 0 }; S().conn[k] = 1; app.save(); app.toast(`Signed in to ${app.SRC[k]}. Reading your achievements`); readStore(k).then(async () => { if (signed(k)?.late || signed(k)?.why) return; if (k == 'xbox' && await xbGone().then(l => l.length && (goneSay(l.length), 1), () => 0)) return; const l = S().games.filter(g => g.sl == k), n = l.reduce((a, g) => a + (g.un?.length || 0), 0); app.toast(l.length ? `${app.SRC[k]}: ${n.toLocaleString('en-US')} achievement${n == 1 ? '' : 's'} in ${app.games(l.length)}` : `${app.SRC[k]} has no achievements for your games`) });
     } catch (e) { app.toast(String(e)) } finally { delete app.busy['in' + k]; app.render(1) }
   }
+  function storePaste(k, text) { if (pasting[k] && !app.busy['in' + k] && text.trim()) storeGo(k, { pasted: text }) }
+  addEventListener('paste', e => {
+    const at = e.target.closest?.('input,textarea,[contenteditable]'), k = at ? at.dataset.paste : app.cur == 'connections' && Object.keys(pasting)[0]; if (!k) return;
+    e.preventDefault(); storePaste(k, e.clipboardData.getData('text/plain'));
+  });
+  addEventListener('keydown', e => { if (e.key == 'Enter' && e.target.dataset?.paste) storePaste(e.target.dataset.paste, e.target.value) });
+  const other = k => `<span class="lnks"><button class="lnk" data-a="storein" data-id="${k}" data-how="window">Use a window here instead</button><button class="lnk" data-a="storestop" data-id="${k}">Cancel</button></span>`;
+  const pasteBox = k => `<span class="pst"><span>${k == 'epic' ? 'Sign in in your browser. On the page with the code press <kbd>Ctrl A</kbd> then <kbd>Ctrl C</kbd>, and paste it here. Epic says not to share that code: it stays on this PC.' : 'Sign in in your browser. The last page is empty: press <kbd>Ctrl L</kbd> then <kbd>Ctrl C</kbd> there, and paste its address here.'}</span><input data-paste="${k}" type="text" autocomplete="off" spellcheck="false" placeholder="Paste here" aria-label="Paste what ${app.SRC[k]} showed in your browser"><span class="lnks"><button class="lnk" data-a="storein" data-id="${k}">Open the page again</button><button class="lnk" data-a="storein" data-id="${k}" data-how="window">Use a window here instead</button><button class="lnk" data-a="storestop" data-id="${k}">Cancel</button></span></span>`;
   /* once a day, one store after the other */
   async function storesDaily() { for (const k of WITH) if (signed(k) && !signed(k).late && Date.now() - (signed(k).at || 0) > DAY) await readStore(k) }
   /* Galaxy keeps what was unlocked on this PC. It is used without a sign-in when every key is one that Steam's list also has */
@@ -1387,12 +1405,13 @@ const HOST = (() => {
             const count = k => a.S.games.filter(g => a.copies(g).some(c => c.src == k)).length;
       const said = k => { const n = count(k), l = a.S.link[k] || {}, all = k == 'steam' ? a.S.told.steamIn : 1, si = signed(k), rd = reads[k]; if (!here.includes(k) && !si) return ['warn', `Its program is not on this PC any more. ${n ? `Its ${a.games(n)} ${n == 1 ? 'stays' : 'stay'} in your library.` : ''}`];
         if (rd || a.busy['in' + k]) return ['dim', `<span data-read="${k}" data-own>${readLine(k)}</span>`];
+        if (pasting[k]) return ['dim', pasteBox(k)];
         if (si?.late) return ['warn', `Your sign-in ended. ${n ? `Its ${a.games(n)} ${n == 1 ? 'stays' : 'stay'}, and achievements stopped updating` : 'Sign in again to update'}.`];
         if (si?.why) return ['warn', `${n ? a.games(n) + '. ' : ''}Some achievements could not be read: ${esc(si.why)}.`];
         if (!n) return ['dim', k == 'epic' ? 'Open its launcher once so it saves your library here, then update.' : `Read, and no game is installed with ${a.SRC[k]} on this PC.`];
         return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${all ? '' : k == 'steam' ? '. Sign in to bring every game you own' : ''}${si ? `. Achievements read ${esc(a.agoText(si.at || Date.now()))}` : k == 'ea' ? '. Sign in for every game you own and your achievements' : k == 'xbox' ? '. Sign in for your achievements, your hours and every game you ever played' : WITH.includes(k) ? '. Sign in for your achievements' : ''}`] };
       const row = k => { const l = a.S.link[k] || {}, on = a.S.conn[k], [how, t] = a.busy[k] ? ['dim', 'Reading'] : on ? said(k) : ['dim', 'Off. Turn it on to bring its games.'];
-        return `<div class="conn st"><span class="mt">${a.mark(k)}</span><div><h3>${a.SRC[k]}${k == 'steam' && account?.name ? ` <span class="dim">${esc(account.name)}</span>` : ''}</h3><p class="${how}">${how == 'ok' ? ic('check') : ''}<span>${t}</span></p>${home[k] ? `<p class="dim sm2" dir="auto" title="${esc(home[k])}">${esc(home[k])}</p>` : ''}${k == 'xbox' && on && GONE && xbNew(GONE).length ? `<button class="lnk" data-a="saves" data-id="xbox">${a.games(xbNew(GONE).length)} you played, not in your library</button>` : ''}</div>${a.busy[k] ? '<i class="spin" role="status" aria-label="Working"></i>' : `<div class="row nw">${k == 'steam' && on ? a.busy.steamIn ? '<i class="spin" role="status" aria-label="Working"></i>' : a.S.told.steamIn && !a.S.told.steamLate ? '' : '<button class="btn hot" data-a="steamin">Sign in</button>' : WITH.includes(k) && on && boot.pc.os == 'windows' && (!signed(k) || signed(k).late) ? a.busy['in' + k] ? '<i class="spin" role="status" aria-label="Working"></i>' : `<button class="btn" data-a="storein" data-id="${k}" aria-label="Sign in to ${a.SRC[k]}">Sign in</button>` : ''}${on ? `<button class="btn sq flat" data-a="relink" data-id="${k}" aria-label="Read ${a.SRC[k]} again" title="Read again${l.at ? `. Last read ${esc(a.agoText(l.at))}` : ''}">${ic('scan')}</button>` : ''}${a.sw('conn', on, `Bring games from ${a.SRC[k]}`, k)}</div>`}</div>` };
+        return `<div class="conn st"><span class="mt">${a.mark(k)}</span><div><h3>${a.SRC[k]}${k == 'steam' && account?.name ? ` <span class="dim">${esc(account.name)}</span>` : ''}</h3><p class="${how}">${how == 'ok' ? ic('check') : ''}<span>${t}</span></p>${home[k] ? `<p class="dim sm2" dir="auto" title="${esc(home[k])}">${esc(home[k])}</p>` : ''}${k == 'xbox' && on && GONE && xbNew(GONE).length ? `<button class="lnk" data-a="saves" data-id="xbox">${a.games(xbNew(GONE).length)} you played, not in your library</button>` : ''}</div>${a.busy[k] ? '<i class="spin" role="status" aria-label="Working"></i>' : `<div class="row nw">${k == 'steam' && on ? a.busy.steamIn ? '<i class="spin" role="status" aria-label="Working"></i>' : a.S.told.steamIn && !a.S.told.steamLate ? '' : '<button class="btn hot" data-a="steamin">Sign in</button>' : WITH.includes(k) && on && boot.pc.os == 'windows' && (!signed(k) || signed(k).late) && !pasting[k] ? a.busy['in' + k] ? '<i class="spin" role="status" aria-label="Working"></i>' : `<button class="btn" data-a="storein" data-id="${k}" aria-label="Sign in to ${a.SRC[k]}">Sign in</button>` : ''}${on ? `<button class="btn sq flat" data-a="relink" data-id="${k}" aria-label="Read ${a.SRC[k]} again" title="Read again${l.at ? `. Last read ${esc(a.agoText(l.at))}` : ''}">${ic('scan')}</button>` : ''}${a.sw('conn', on, `Bring games from ${a.SRC[k]}`, k)}</div>`}</div>` };
       const step = a.why;
       const seen = a.LAUNCH.filter(k => here.includes(k) || a.S.conn[k] || a.busy[k]), none = a.LAUNCH.filter(k => !seen.includes(k));
       return a.setPage('connections', `${a.localCard()}<div class="two"><section><div class="head"><h2>Launchers on this PC</h2>${seen.some(k => a.S.conn[k]) ? '<button class="btn flat" data-a="linkall">Read all again</button>' : ''}</div>${seen.map(row).join('') || '<p class="sub">No launcher was found. When you install one, read the drives again from Storage.</p>'}
@@ -1438,7 +1457,7 @@ const HOST = (() => {
         if (s.conn[k]) { if (k == 'steam' && s.told.steamIn) { delete s.told.steamIn; run('steam_forget').catch(() => {}) } if (signed(k)) { delete s.told.in[k]; run('store_forget', { store: k }).catch(() => {}) } return a.withUndo(`${a.SRC[k]} is off. Its games stay in your library.`, () => a.S.conn[k] = 0) }
         const n = a.S.games.length; await connect(k); const got = a.S.games.length - n, l = a.S.link[k]; a.toast(got > 0 ? `${a.SRC[k]}: ${a.games(got)} added` : l?.n ? `${a.SRC[k]}: its ${a.games(l.n)} were already in your library` : `${a.SRC[k]} was read. No game is installed with it.`); if (k == 'steam') steamWish().then(() => draw(0), () => {});
       },
-      storein(d) { storeIn(d.id) },
+      storein(d) { storeIn(d.id, d.how) }, storestop(d) { storeStop(d.id) },
       async steamin() {
         if (a.busy.steamIn) return; a.busy.steamIn = 1; a.render(1);
         try { const r = await steamLibrary(true); a.toast(r ? `Steam: ${a.games(r.n)} added, ${r.wish} on your wishlist` : 'Steam sign-in was closed') } catch (e) { tell(e) } finally { delete a.busy.steamIn; a.render(1) }

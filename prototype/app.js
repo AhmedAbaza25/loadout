@@ -273,8 +273,8 @@ const SETG={'Your games':{connections:['Launchers and folders','lib','Where your
 /* pages that moved into another one */
 const MOVED={topbar:'layout'};
 /* what the app knows about a newer version of itself. live.js fills it in; the prototype only shows how it looks */
-const up={now:'0.3.10',st:'',v:'',notes:[],at:0,part:0,err:''};
-const NEWS=["The Xbox sign-in closes by itself once you are in, and says why when it cannot", "The widget on your desktop holds up to 20 games, and says so when a collection is empty", "Fill an empty collection from its own page or from the widget's settings", "The end of your year in games has clear buttons to save, copy and close"];
+const up={now:'0.3.11',st:'',v:'',notes:[],at:0,part:0,err:''};
+const NEWS=["Sign in to Epic, GOG and Xbox in your own browser, where your passwords are", "Epic achievements are read much faster, without opening its store", "GOG and EA open straight on their sign-in form", "When Steam refuses your PC for a while, Loadout says so, stops asking and slows down"];
 let setq='';
 /* every setting by its name and its words, read from the pages themselves so that nothing is missing from the search */
 let setAll=null,setAt=0;
