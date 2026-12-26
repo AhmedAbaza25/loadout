@@ -276,6 +276,10 @@ fn store_page(store: String) -> Res<()> {
 /// Stops waiting for a sign-in.
 #[tauri::command(async)]
 fn store_stop(app: AppHandle, store: String) -> Res<()> {
+    if store == "steam" {
+        account::stop(&app);
+        return Ok(());
+    }
     signin::stop(&app, &store)
 }
 

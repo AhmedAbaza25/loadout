@@ -143,9 +143,9 @@ const HOST = (() => {
   /* ---------- pictures: where Steam keeps them, asked for many games at once ---------- */
   const kinds = {};
   async function assets(keys, again, age = 30 * 24 * HOUR) {
-    keys = [...new Set(keys)].filter(k => /^s\d+$/.test(k) && (again ? !names1[k] : !(ART[k]?.length > 4)));
+    keys = [...new Set(keys)].filter(k => /^s\d+$/.test(k) && (again ? !names1[k] : !(ART[k]?.length > 4) || ART[k][6] && !ART[k][6].t));
     for (let i = 0; i < keys.length; i += 40) {
-      const some = keys.slice(i, i + 40), q = { ids: some.map(k => ({ appid: +k.slice(1) })), context: { language: 'english', country_code: 'EG' }, data_request: { include_assets: true, include_basic_info: true, include_release: true, include_trailers: true, include_screenshots: true } };
+      const some = keys.slice(i, i + 40), q = { ids: some.map(k => ({ appid: +k.slice(1) })), context: { language: 'english', country_code: 'EG' }, data_request: { include_assets: true, include_basic_info: true, include_release: true, include_trailers: true, include_screenshots: true, include_tag_count: 20, include_categories: true, include_reviews: true } };
       try {
         const p = await read('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=' + encodeURIComponent(JSON.stringify(q)), age);
         for (const x of JSON.parse(p.body).response?.store_items || []) {
@@ -153,7 +153,11 @@ const HOST = (() => {
           const at = f => f && a?.asset_url_format ? link(CDN + a.asset_url_format.replace('${FILENAME}', f)) : '', b = x.basic_info || {}, who = l => (l || []).map(p => clean(p.name)).filter(Boolean);
           const film = [...(x.trailers?.highlights || []), ...(x.trailers?.other_trailers || [])].map(t => t.adaptive_trailers?.find(v => v.encoding == 'hls_h264')?.cdn_path).find(Boolean);
           ART[at0] = [at(a?.library_capsule), at(a?.library_hero), at(a?.logo), at(a?.header), film ? link('https://video.akamai.steamstatic.com/store_trailers/' + film) : '', [...(x.screenshots?.all_ages_screenshots || []), ...(x.screenshots?.mature_content_screenshots || [])].slice(0, 6).map(p => link(CDN + p.filename)).filter(Boolean),
-            { f: who(b.franchises), by: [...new Set([...who(b.developers), ...who(b.publishers)])].slice(0, 6), at: (x.release?.steam_release_date || 0) * 1000, soon: x.release?.is_coming_soon ? 1 : 0, about: plain(b.short_description).slice(0, 400), type: x.type }];
+            { f: who(b.franchises), by: [...new Set([...who(b.developers), ...who(b.publishers)])].slice(0, 6), at: (x.release?.steam_release_date || 0) * 1000, soon: x.release?.is_coming_soon ? 1 : 0, about: plain(b.short_description).slice(0, 400), type: x.type,
+              /* how its players describe it, how it is played with others, the share of good reviews, and the year it first came out (mood.js) */
+              t: (x.tags || []).map(t => [t.tagid, +(t.weight / (x.tags[0].weight || 1)).toFixed(2)]), p: x.categories?.supported_player_categoryids || [], r: x.reviews?.summary_filtered?.percent_positive || 0,
+              y: Math.min(...[x.release?.original_release_date, x.release?.original_steam_release_date, x.release?.steam_release_date].filter(Boolean).map(t => new Date(t * 1000).getFullYear())) }];
+          if (!isFinite(ART[at0][6].y)) ART[at0][6].y = 0;
         }
       } catch { return }
       some.forEach(k => { if (!(ART[k]?.length > 4)) ART[k] = [...(ART[k]?.length ? ART[k] : ['', '', '', '']), '', [], null]; facts.put(k) });
@@ -380,7 +384,9 @@ const HOST = (() => {
      and every other game of it, on consoles and what no store sells any more. Those are kept apart (`x`), so a new reading of Steam does not lose them */
   const MINOR = ['Q16070115', 'Q65963104', 'Q209163', 'Q1066707', 'Q848991', 'Q61475894'], SMALL = ['Q94', 'Q48493', 'Q1194799', 'Q192944', 'Q631229', 'Q631220', 'Q186437'];
   const both = o => { const seen = new Set(o.m.map(g => flatName(g.t))), ids = new Set(o.m.map(g => g.id)); return [...o.m, ...(o.x || []).filter(g => !ids.has(g.id) && !seen.has(flatName(g.t))).map(oldPage)] };
-  const putSet = (k, o) => { const m = both(o); if (m.length > 1) groups.set(k, { id: k.replace(/ /g, '-'), n: o.n, m }); else groups.delete(k); app.serStale(); lazy() };
+  /* the year a game first came out, where its series knows it. Steam often only knows the day it came to Steam */
+  const born = new Map;
+  const putSet = (k, o) => { const m = both(o); for (const g of o.m) if (g.first && isFinite(g.first)) born.set(g.id, year(g.first)); if (m.length > 1) groups.set(k, { id: k.replace(/ /g, '-'), n: o.n, m }); else groups.delete(k); app.serStale(); lazy() };
   async function inOrder(next, keys) {
     const ask = async u => { const r = await read(u, 60 * DAY / 1000), j = JSON.parse(r.body); if (j.error) throw 'refused'; await sleep(Date.now() / 1000 - r.at < 5 ? 1200 : 5); return j };
     const val = (x, p) => (x.claims?.[p] || []).map(c => c.mainsnak?.datavalue?.value).filter(Boolean), l = keys.filter(k => next[k]?.m?.length && !(Date.now() - next[k].w2 < 60 * DAY)), say = (t, n) => { if (l.length > 2) job('series', 'Series', t, n, l.length) };
@@ -427,8 +433,13 @@ const HOST = (() => {
     let m = [...best.values()]; if (m.length > 20) m = m.sort((a, b) => !!own(b) - !!own(a) || begins1(b.t, name) - begins1(a.t, name) || (b.rev?.[1] || 0) - (a.rev?.[1] || 0)).slice(0, 20);
     return m.map(g => { const o = more[g.id] = Object.assign(more[g.id] || {}, g, { time: info(g).at || g.time, dev: g.dev || info(g).by[0] || '' }); if (!info(g).soon && o.time && o.time < Date.now()) { o.soon = 0; o.year = year(o.time) } return o });
   }
+  /* the names in the library when the series were last looked for. New games ask again, a moment after they stopped arriving:
+     the first run opens with an empty library, and its games come later */
+  let serFor = -1, serT = 0;
+  const serHow = () => S().games.length + (S().before || []).length;
+  const serSoon = () => { if (serFor < 0 || serBusy || serFor == serHow()) return; clearTimeout(serT); serT = setTimeout(() => { if (!live() || serBusy || serFor == serHow()) return; naming ? serSoon() : series().catch(() => {}) }, 2500) };
   async function series() {
-    if (serBusy) return; serBusy = 1;
+    if (serBusy) return; serBusy = 1; const had = serHow();
     try {
       const S1 = S(), all = [...S1.games.filter(g => app.counts(g)), ...(S1.before || [])], by = new Map, was = kept._series || {};
       for (const g of all) { const n = nameOf(g.t, keyOf(g)), k = flatName(n); if (k.length < 3) continue; (by.get(k) || by.set(k, { n, l: [] }).get(k)).l.push(g) }
@@ -440,7 +451,7 @@ const HOST = (() => {
       const due = order.filter(([k]) => !(next[k] && Date.now() - next[k].at < 4 * DAY)).slice(0, 121); let nth = 0;
       for (const [k, v] of due) {
         if (asked++ > 120 || !live()) break;
-        serAt = { n: nth, of: due.length, t: v.n }; if (due.length > 2) job('series', 'Series', `Looking for ${v.n}`, nth, due.length); nth++; if (nth % 4 == 1) lazy();
+        serAt = { n: nth, of: due.length, t: v.n }; if (due.length > 2) job('series', 'Series', `Looking for ${v.n}`, nth, due.length); nth++; app.cur == 'series' && !document.hidden ? app.render(1) : nth % 4 == 1 && lazy();
         const at = Date.now(); let m; try { m = await oneSet(v.n, v.l) } catch { if (asked > 3) break; continue }
         const old = new Map((next[k]?.m || []).map(g => [g.id, g])); next[k] = { n: v.n, at, w2: m.every(g => old.has(g.id)) ? next[k]?.w2 : 0, x: next[k]?.x, m: m.map(g => ({ ...g, first: old.get(g.id)?.first, nth: old.get(g.id)?.nth, hits: undefined, cost: INFO[g.id]?.slice(0, 15) })) };
         putSet(k, { ...next[k], m });
@@ -448,7 +459,7 @@ const HOST = (() => {
         await sleep(Date.now() - at < 150 ? 20 : 900);
       }
       facts.keep('_series', next); await inOrder(next, order.map(x => x[0])).catch(() => {}); facts.keep('_series', next);
-    } finally { serBusy = 0; serAt = null; jobEnd('series'); app.serStale(); lazy() }
+    } finally { serBusy = 0; serAt = null; serFor = had; serSoon(); jobEnd('series'); app.serStale(); lazy() }
   }
 
   /* ---------- which Steam game a name belongs to ---------- */
@@ -677,7 +688,9 @@ const HOST = (() => {
   }
   /* how far a reading is, from the store itself */
   const stores = new Map, steps = {};
-  const readLine = k => { const r = reads[k]; return r ? `Reading your achievements${r.of > 1 ? `, ${r.n} of ${r.of} games` : ''}<span class="meter mini"><i style="width:${r.of ? Math.max(3, r.n / r.of * 100) : 3}%"></i></span>` : steps[k]?.startsWith('code:') ? `Say yes in your browser. The code there is <b>${steps[k].slice(5).replace(/[^\w-]/g, '')}</b>${other(k)}` : steps[k] == 'wait' ? pasting[k] ? 'Signing in' : BROWSER.includes(k) ? `Opening the ${app.SRC[k]} sign-in` : `Waiting for you in the ${app.SRC[k]} window` : 'Signed in. Asking for your games' };
+  const readLine = k => { const r = reads[k]; return r ? `Reading your achievements${r.of > 1 ? `, ${r.n} of ${r.of} games` : ''}<span class="meter mini"><i style="width:${r.of ? Math.max(3, r.n / r.of * 100) : 3}%"></i></span>` : steps[k]?.startsWith('code:') ? `Say yes in your browser. The code there is <b>${steps[k].slice(5).replace(/[^\w-]/g, '')}</b>${other(k)}` : steps[k] == 'wait' ? pasting[k] ? 'Signing in' : waits(k) : 'Signed in. Asking for your games' };
+  /* the store's own page is open in a window over Loadout. Nothing has to be copied: the window closes when the store let the owner in */
+  const waits = k => `Sign in on the ${app.SRC[k]} page that opened. It closes when you are in.<span class="lnks">${BROWSER.includes(k) ? `<button type="button" class="lnk" data-a="storein" data-id="${k}" data-how="browser">Use my browser instead</button>` : ''}<button type="button" class="lnk" data-a="storestop" data-id="${k}">Cancel</button></span>`;
   event.listen('store', ({ payload: [k, step, n] }) => { if (!live()) return; if (step == 'read') return stores.get(k)?.(n); steps[k] = step; const e = document.querySelector(`[data-read="${k}"]`); if (e) e.innerHTML = readLine(k) });
   /* reads them in small groups, the last played first. Games the store has no list for are asked about again after a month */
   async function readStore(k, only) {
@@ -702,10 +715,12 @@ const HOST = (() => {
     } catch (e) { st.why = String(e) } finally { delete reads[k]; stores.delete(k); jobEnd('in-' + k); facts.keep('_none', kept._none); if (kept._past) facts.keep('_past', kept._past); app.sync(); app.save(); draw(0) }
     return fresh;
   }
-  /* Epic, GOG and Xbox let the owner sign in where their passwords already are: in their own browser. Xbox answers by itself.
-     Epic and GOG end on a page with a code, and the owner pastes it here. The other stores have a window of their own */
-  const BROWSER = ['epic', 'gog', 'xbox'], pasting = {};
-  async function storeIn(k, how = BROWSER.includes(k) ? 'browser' : 'window') {
+  /* Every store is signed in to in a window of the app: people who tried it did not understand taking a code from the browser and bringing it back.
+     The owner's own browser stays as a second way for Epic, GOG and Xbox, for a sign-in that refuses the window. Xbox answers by itself there,
+     Epic and GOG end on a page with a code to paste */
+  const BROWSER = ['epic', 'gog', 'xbox'], pasting = {}, fails = {};
+  async function storeIn(k, how = 'window') {
+    delete fails[k]; if (how == 'browser' && app.busy['in' + k]) { await storeStop(k); while (app.busy['in' + k]) await sleep(100) }
     if (how != 'browser' && pasting[k]) delete pasting[k]; else if (how == 'browser' && k != 'xbox') { for (const o in pasting) delete pasting[o]; pasting[k] = 1; app.render(1); return run('store_page', { store: k }).then(() => document.querySelector(`[data-paste="${k}"]`)?.focus(), e => { delete pasting[k]; app.render(1); app.toast(String(e)) }) }
     if (app.busy['in' + k]) { if (!steps[k]?.startsWith('code:') || how != 'window') return; await storeStop(k); while (app.busy['in' + k]) await sleep(100) }
     await storeGo(k, { how });
@@ -715,9 +730,9 @@ const HOST = (() => {
     app.busy['in' + k] = 1; steps[k] = 'wait'; delete quit[k]; app.render(1);
     try {
       const r = await run('store_read', { store: k, games: [], ...ask });
-      if (!r) return quit[k] || app.toast(`${app.SRC[k]} sign-in was closed`); delete pasting[k];
+      if (!r) { if (!quit[k]) fails[k] = 'The page was closed before you were in'; return } delete pasting[k];
       (S().told.in ??= {})[k] = { at: 0 }; S().conn[k] = 1; app.save(); app.toast(`Signed in to ${app.SRC[k]}. Reading your achievements`); readStore(k).then(async () => { if (signed(k)?.late || signed(k)?.why) return; if (k == 'xbox' && await xbGone().then(l => l.length && (goneSay(l.length), 1), () => 0)) return; const l = S().games.filter(g => g.sl == k), n = l.reduce((a, g) => a + (g.un?.length || 0), 0); app.toast(l.length ? `${app.SRC[k]}: ${n.toLocaleString('en-US')} achievement${n == 1 ? '' : 's'} in ${app.games(l.length)}` : `${app.SRC[k]} has no achievements for your games`) });
-    } catch (e) { app.toast(String(e)) } finally { delete app.busy['in' + k]; app.render(1) }
+    } catch (e) { fails[k] = String(e).replace(/\.$/, '') } finally { delete app.busy['in' + k]; app.render(1) }
   }
   function storePaste(k, text) { if (pasting[k] && !app.busy['in' + k] && text.trim()) storeGo(k, { pasted: text }) }
   addEventListener('paste', e => {
@@ -725,8 +740,15 @@ const HOST = (() => {
     e.preventDefault(); storePaste(k, e.clipboardData.getData('text/plain'));
   });
   addEventListener('keydown', e => { if (e.key == 'Enter' && e.target.dataset?.paste) storePaste(e.target.dataset.paste, e.target.value) });
-  const other = k => `<span class="lnks"><button class="lnk" data-a="storein" data-id="${k}" data-how="window">Use a window here instead</button><button class="lnk" data-a="storestop" data-id="${k}">Cancel</button></span>`;
-  const pasteBox = k => `<span class="pst"><span>${k == 'epic' ? 'Sign in in your browser. On the page with the code press <kbd>Ctrl A</kbd> then <kbd>Ctrl C</kbd>, and paste it here. Epic says not to share that code: it stays on this PC.' : 'Sign in in your browser. The last page is empty: press <kbd>Ctrl L</kbd> then <kbd>Ctrl C</kbd> there, and paste its address here.'}</span><input data-paste="${k}" type="text" autocomplete="off" spellcheck="false" placeholder="Paste here" aria-label="Paste what ${app.SRC[k]} showed in your browser"><span class="lnks"><button class="lnk" data-a="storein" data-id="${k}">Open the page again</button><button class="lnk" data-a="storein" data-id="${k}" data-how="window">Use a window here instead</button><button class="lnk" data-a="storestop" data-id="${k}">Cancel</button></span></span>`;
+  const other = k => `<span class="lnks"><button type="button" class="lnk" data-a="storein" data-id="${k}" data-how="window">Sign in here instead</button><button type="button" class="lnk" data-a="storestop" data-id="${k}">Cancel</button></span>`;
+  const pasteBox = k => `<span class="pst"><span class="pstl"><span>Sign in in your browser</span><span><span>${k == 'epic' ? 'On the page with the code, press <kbd>Ctrl A</kbd> then <kbd>Ctrl C</kbd>' : 'On the empty page at the end, press <kbd>Ctrl L</kbd> then <kbd>Ctrl C</kbd>'}</span></span><span>Come back and paste it here</span></span><input data-paste="${k}" type="text" autocomplete="off" spellcheck="false" placeholder="Paste here" aria-label="Paste what ${app.SRC[k]} showed in your browser">${k == 'epic' ? '<span>Epic says not to share that code. It stays on this PC.</span>' : ''}<span class="lnks"><button type="button" class="lnk" data-a="storein" data-id="${k}">Sign in here instead, nothing to copy</button><button type="button" class="lnk" data-a="storestop" data-id="${k}">Cancel</button></span></span>`;
+  /* the same sign-in, for Settings and for the first run */
+  const sign = {
+    can: k => k == 'steam' || WITH.includes(k) && boot.pc.os == 'windows', on: k => k == 'steam' ? S().told.steamIn && !S().told.steamLate : !!signed(k) && !signed(k).late,
+    busy: k => k == 'steam' ? !!app.busy.steamIn : !!(app.busy['in' + k] || pasting[k]), reading: k => !!reads[k], fail: k => fails[k] || '',
+    line: k => k == 'steam' ? app.busy.steamIn ? waits(k) : '' : pasting[k] && !app.busy['in' + k] ? pasteBox(k) : app.busy['in' + k] || reads[k] ? `<span data-read="${k}" data-own>${readLine(k)}</span>` : '',
+    go: k => k == 'steam' ? app.A.steamin() : storeIn(k), any: () => app.busy.steamIn || WITH.some(k => app.busy['in' + k]),
+  };
   /* once a day, one store after the other */
   async function storesDaily() { for (const k of WITH) if (signed(k) && !signed(k).late && Date.now() - (signed(k).at || 0) > DAY) await readStore(k) }
   /* Galaxy keeps what was unlocked on this PC. It is used without a sign-in when every key is one that Steam's list also has */
@@ -1395,6 +1417,8 @@ const HOST = (() => {
     app = a; const { A, V, D, esc, ic } = a, s0 = a.S;
     if (!s0.saves.on) { s0.saves.on = 1; s0.saves.auto = 1 }
     s0.shop ??= {}; s0.told ??= {}; s0.link ??= {}; for (const x of Object.values(s0.shop)) if (x.i) INFO[x.id] = x.i;
+    /* the owner took one character out: its saved copy goes too */
+    if (kept._faces?.names.kid) { delete kept._faces.names.kid; for (const k in kept._faces.pics) if (k.endsWith('-kid')) delete kept._faces.pics[k]; facts.keep('_faces', kept._faces) }
     if (kept._faces) for (const k in kept._faces.names) a.FACE[k] ??= kept._faces.names[k];
     keepFaces(a).catch(() => {});
     for (const k of a.LAUNCH) a.GIVES[k] = 'Installed games only';
@@ -1419,20 +1443,21 @@ const HOST = (() => {
     V.connections = () => {
             const count = k => a.S.games.filter(g => a.copies(g).some(c => c.src == k)).length;
       const said = k => { const n = count(k), l = a.S.link[k] || {}, all = k == 'steam' ? a.S.told.steamIn : 1, si = signed(k), rd = reads[k]; if (!here.includes(k) && !si) return ['warn', `Its program is not on this PC any more. ${n ? `Its ${a.games(n)} ${n == 1 ? 'stays' : 'stay'} in your library.` : ''}`];
-        if (rd || a.busy['in' + k]) return ['dim', `<span data-read="${k}" data-own>${readLine(k)}</span>`];
-        if (pasting[k]) return ['dim', pasteBox(k)];
+        const ln = sign.line(k); if (ln) return ['dim', ln]; if (sign.fail(k)) return ['warn', `${esc(sign.fail(k))}. ${n ? 'Your games stay.' : ''}${BROWSER.includes(k) ? ` <button class="lnk" data-a="storein" data-id="${k}" data-how="browser">Use my browser instead</button>` : ''}`];
         if (si?.late) return ['warn', `Your sign-in ended. ${n ? `Its ${a.games(n)} ${n == 1 ? 'stays' : 'stay'}, and achievements stopped updating` : 'Sign in again to update'}.`];
         if (si?.why) return ['warn', `${n ? a.games(n) + '. ' : ''}Some achievements could not be read: ${esc(si.why)}.`];
         if (!n) return ['dim', k == 'epic' ? 'Open its launcher once so it saves your library here, then update.' : `Read, and no game is installed with ${a.SRC[k]} on this PC.`];
-        return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${all ? '' : k == 'steam' ? '. Sign in to bring every game you own' : ''}${si ? `. Achievements read ${esc(a.agoText(si.at || Date.now()))}` : k == 'ea' ? '. Sign in for every game you own and your achievements' : k == 'xbox' ? '. Sign in for your achievements, your hours and every game you ever played' : WITH.includes(k) ? '. Sign in for your achievements' : ''}`] };
+return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. Achievements read ${esc(a.agoText(si.at || Date.now()))}` : ''}`] };
+      /* what the owner would get, and only while it is not there yet */
+      const need = k => a.S.conn[k] && sign.can(k) && !sign.on(k) && !sign.busy(k) && !sign.reading(k) && !a.busy[k];
       const row = k => { const l = a.S.link[k] || {}, on = a.S.conn[k], [how, t] = a.busy[k] ? ['dim', 'Reading'] : on ? said(k) : ['dim', 'Off. Turn it on to bring its games.'];
-        return `<div class="conn st"><span class="mt">${a.mark(k)}</span><div><h3>${a.SRC[k]}${k == 'steam' && account?.name ? ` <span class="dim">${esc(account.name)}</span>` : ''}</h3><p class="${how}">${how == 'ok' ? ic('check') : ''}<span>${t}</span></p>${home[k] ? `<p class="dim sm2" dir="auto" title="${esc(home[k])}">${esc(home[k])}</p>` : ''}${k == 'xbox' && on && GONE && xbNew(GONE).length ? `<button class="lnk" data-a="saves" data-id="xbox">${a.games(xbNew(GONE).length)} you played, not in your library</button>` : ''}</div>${a.busy[k] ? '<i class="spin" role="status" aria-label="Working"></i>' : `<div class="row nw">${k == 'steam' && on ? a.busy.steamIn ? '<i class="spin" role="status" aria-label="Working"></i>' : a.S.told.steamIn && !a.S.told.steamLate ? '' : '<button class="btn hot" data-a="steamin">Sign in</button>' : WITH.includes(k) && on && boot.pc.os == 'windows' && (!signed(k) || signed(k).late) && !pasting[k] ? a.busy['in' + k] ? '<i class="spin" role="status" aria-label="Working"></i>' : `<button class="btn" data-a="storein" data-id="${k}" aria-label="Sign in to ${a.SRC[k]}">Sign in</button>` : ''}${on ? `<button class="btn sq flat" data-a="relink" data-id="${k}" aria-label="Read ${a.SRC[k]} again" title="Read again${l.at ? `. Last read ${esc(a.agoText(l.at))}` : ''}">${ic('scan')}</button>` : ''}${a.sw('conn', on, `Bring games from ${a.SRC[k]}`, k)}</div>`}</div>` };
+        return `<div class="conn st"><span class="mt">${a.mark(k)}</span><div><h3>${a.SRC[k]}${k == 'steam' && account?.name ? ` <span class="dim">${esc(account.name)}</span>` : ''}${on && sign.can(k) && sign.on(k) ? `<span class="sgd">${ic('check')}Signed in</span>` : ''}</h3><p class="${how}">${how == 'ok' ? ic('check') : ''}<span>${t}</span></p>${need(k) && !sign.fail(k) ? `<p class="dim">Sign in to add ${a.GAIN[k][0].toLowerCase() + a.GAIN[k].slice(1)}.</p>` : ''}${k == 'xbox' && on && GONE && xbNew(GONE).length ? `<button class="lnk" data-a="saves" data-id="xbox">${a.games(xbNew(GONE).length)} you played, not in your library</button>` : ''}</div>${a.busy[k] ? '<i class="spin" role="status" aria-label="Working"></i>' : `<div class="row nw">${on && (sign.busy(k) || sign.reading(k)) ? '<i class="spin" role="status" aria-label="Working"></i>' : need(k) ? `<button class="btn${k == 'steam' ? ' hot' : ''}" data-a="${k == 'steam' ? 'steamin' : 'storein'}" data-id="${k}" aria-label="Sign in to ${a.SRC[k]}">${sign.fail(k) ? 'Try again' : signed(k)?.late || k == 'steam' && a.S.told.steamLate ? 'Sign in again' : 'Sign in'}</button>` : ''}${on ? `<button class="btn sq flat" data-a="relink" data-id="${k}" aria-label="Read ${a.SRC[k]} again" title="${home[k] ? `Found in ${esc(home[k])}. ` : ''}Read again${l.at ? `. Last read ${esc(a.agoText(l.at))}` : ''}">${ic('scan')}</button>` : ''}${a.sw('conn', on, `Bring games from ${a.SRC[k]}`, k)}</div>`}</div>` };
       const step = a.why;
       const seen = a.LAUNCH.filter(k => here.includes(k) || a.S.conn[k] || a.busy[k]), none = a.LAUNCH.filter(k => !seen.includes(k));
-      return a.setPage('connections', `${a.localCard()}<div class="two"><section><div class="head"><h2>Launchers on this PC</h2>${seen.some(k => a.S.conn[k]) ? '<button class="btn flat" data-a="linkall">Read all again</button>' : ''}</div>${seen.map(row).join('') || '<p class="sub">No launcher was found. When you install one, read the drives again from Storage.</p>'}
+      return a.setPage('connections', `${a.localCard()}<section class="lch"><div class="head"><h2>Launchers on this PC</h2>${seen.some(k => a.S.conn[k]) ? '<button class="btn flat" data-a="linkall">Read all again</button>' : ''}</div>${seen.some(need) ? '<p class="sub">Sign in opens the store’s own page in a window here, and it closes when you are in. Loadout never sees your password.</p>' : ''}${seen.map(row).join('') || '<p class="sub">No launcher was found. When you install one, read the drives again from Storage.</p>'}
  ${none.length ? `<h2 class="gap">Not on this PC</h2><div class="nol">${none.map(k => `<span>${a.mark(k)}${a.SRC[k]}</span>`).join('')}</div>` : ''}
  <h2 class="gap">Subscription</h2><div class="conn st"><span class="mt">${a.mark('xbox')}</span><div><h3>Game Pass</h3><p class="dim">The PC catalogue, what leaves soon, and your renewal date.</p></div>${a.sw('conn', a.S.conn.pass, 'Game Pass subscription', 'pass')}</div></section>
- <section class="stack">${a.watched()}${step('Where the facts come from', [['The launcher on this PC', 'What is installed, where, how big, and how it starts'], ['Steam’s store', 'Covers, descriptions, genres, prices for your country and PC requirements'], ['Your own image or video', 'Always wins when you set one']])}${step('How achievements are read', [['Steam games', 'From the files Steam keeps on this PC. You cannot edit them.'], ['Local games', 'Names from Steam’s list. What you unlocked comes from the game’s own file, and you tick it only when there is none.'], ['Epic, GOG, EA, Ubisoft and Xbox', 'Sign in once on the store’s own page. Loadout never sees the password.'], ['Battle.net, Rockstar and Riot', 'Not yet.']])}</section></div>`);
+ <div class="two"><section>${a.watched()}</section><section class="stack">${step('Where the facts come from', [['The launcher on this PC', 'What is installed, where, how big, and how it starts'], ['Steam’s store', 'Covers, descriptions, genres, prices for your country and PC requirements'], ['Your own image or video', 'Always wins when you set one']])}${step('How achievements are read', [['Steam games', 'From the files Steam keeps on this PC. You cannot edit them.'], ['Local games', 'Names from Steam’s list. What you unlocked comes from the game’s own file, and you tick it only when there is none.'], ['Epic, GOG, EA, Ubisoft and Xbox', 'Sign in once on the store’s own page. Loadout never sees the password.'], ['Battle.net, Rockstar and Riot', 'Not yet.']])}</section></div>`);
     };
     HOST.dataRows = () => `${a.gapRow()}${a.line('file', 'Export your library', 'Games, ratings, notes and collections, as text', '<button class="btn" data-a="copy">Copy</button>')}${a.line('flag', 'Something missing or wrong?', 'Saves what Loadout sees on this PC. It stays here until you send it', '<button class="btn" data-a="report">Save a report</button>')}${a.line('bin', 'Start over', 'Clears Loadout. Your games stay on the PC', '<button class="btn" data-a="reset">Start over</button>')}`;
     D.reset = () => `<h2>Clear everything in Loadout?</h2><p class="dim">Your ratings, notes, collections and local games are removed from Loadout. The games themselves are not touched. This cannot be undone.</p>`;
@@ -1472,10 +1497,10 @@ const HOST = (() => {
         if (s.conn[k]) { if (k == 'steam' && s.told.steamIn) { delete s.told.steamIn; run('steam_forget').catch(() => {}) } if (signed(k)) { delete s.told.in[k]; run('store_forget', { store: k }).catch(() => {}) } return a.withUndo(`${a.SRC[k]} is off. Its games stay in your library.`, () => a.S.conn[k] = 0) }
         const n = a.S.games.length; await connect(k); const got = a.S.games.length - n, l = a.S.link[k]; a.toast(got > 0 ? `${a.SRC[k]}: ${a.games(got)} added` : l?.n ? `${a.SRC[k]}: its ${a.games(l.n)} were already in your library` : `${a.SRC[k]} was read. No game is installed with it.`); if (k == 'steam') steamWish().then(() => draw(0), () => {});
       },
-      storein(d) { storeIn(d.id, d.how) }, storestop(d) { storeStop(d.id) },
+      storein(d) { storeIn(d.id, d.how) }, storestop(d) { if (d.id == 'steam') { quit.steam = 1; run('store_stop', { store: 'steam' }).catch(() => {}) } else storeStop(d.id) },
       async steamin() {
-        if (a.busy.steamIn) return; a.busy.steamIn = 1; a.render(1);
-        try { const r = await steamLibrary(true); a.toast(r ? `Steam: ${a.games(r.n)} added, ${r.wish} on your wishlist` : 'Steam sign-in was closed') } catch (e) { tell(e) } finally { delete a.busy.steamIn; a.render(1) }
+        if (a.busy.steamIn) return; a.busy.steamIn = 1; delete fails.steam; delete quit.steam; a.render(1);
+        try { const r = await steamLibrary(true); if (r) a.toast(`Steam: ${a.games(r.n)} added, ${r.wish} on your wishlist`); else if (!quit.steam) fails.steam = 'The page was closed before you were in' } catch (e) { fails.steam = String(e).replace(/\.$/, '') } finally { delete a.busy.steamIn; a.render(1) }
       },
       kind(d) { kind0(d); targets()
       },
@@ -1522,7 +1547,7 @@ const HOST = (() => {
 
   return {
     state: null, accent: null, here, known, pc: null, money, moved: () => moved(), lookup, chosen: g => remember(g), again: (id, p) => again(id, p).catch(e => app.toast(String(e))), watching: () => targets(), rescan: () => reread(connected()).catch(() => {}),
-    best, needing, snap: g => g.snap || '', widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: keep, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
+    best, needing, snap: g => g.snap || '', tags: g => { const a = ART[keyOf(g)]?.[6] || ART[g.app0]?.[6]; return a?.t?.length ? a : null }, firstYear: g => { const a = ART[keyOf(g)]?.[6]?.y || ART[g.app0]?.[6]?.y || 0, b = born.get(keyOf(g)) || 0; return a && b ? Math.min(a, b) : a || b }, widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : serFor != serHow() && serHow() > 1 && !groups.size ? { n: 0, of: 0, t: '', wait: 1 } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, sign, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: s => { keep(s); serSoon() }, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
     /* starting over also signs out everywhere, and lets go of what the accounts and the past gave */
     restart(was) {
       if (was?.told?.steamIn) run('steam_forget').catch(() => {}); for (const k of WITH) if (was?.told?.in?.[k]) run('store_forget', { store: k }).catch(() => {});
@@ -1550,7 +1575,7 @@ const HOST = (() => {
     await HOST.start();
     if (sessionStorage.getItem('loadout-open') || !(HOST.state?.ui?.splash ?? 1)) document.getElementById('splash')?.remove();
     sessionStorage.setItem('loadout-open', 1);
-    for (const f of ['gem.js', 'widget-view.js', 'series.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'story.js', 'start.js', 'whatif.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s) });
+    for (const f of ['gem.js', 'widget-view.js', 'series.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'story.js', 'start.js', 'whatif.js', 'mood.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s) });
   } catch (e) {
     document.getElementById('splash')?.remove();
     const p = document.createElement('p'); p.style.cssText = 'padding:40px;font:16px sans-serif'; p.textContent = 'Loadout could not start: ' + (e?.message || e); document.body.append(p);

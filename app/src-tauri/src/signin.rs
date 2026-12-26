@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Store {
@@ -213,15 +213,7 @@ fn open(app: &AppHandle, label: &str, title: &str, url: &str, visible: bool) -> 
         let _ = w.destroy();
         std::thread::sleep(Duration::from_millis(300));
     }
-    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url.parse().map_err(|_| "bad address")?))
-        .title(title)
-        .inner_size(960.0, 780.0)
-        .center()
-        .visible(visible)
-        .skip_taskbar(!visible)
-        .focused(visible)
-        .build()
-        .map_err(|e| e.to_string())
+    crate::frame::sign_in(app, label, title, url, visible)
 }
 
 fn ubi_session(t: &str) -> Option<Session> {

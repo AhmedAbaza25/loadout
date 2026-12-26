@@ -8,7 +8,7 @@ fetch('https://raw.githubusercontent.com/AhmedAbaza25/loadout-releases/main/late
 /* pages of the app */
 const PAGES = {
   home: ['The game you played last is on top, with a note of where you stopped.', $('#win img').alt],
-  library: ['Every launcher and folder together. Filter by launcher, drive, genre or how far you got.', 'Loadout’s Library page: covers of games from every launcher in one grid, with collections and filters above'],
+  library: ['Every launcher and folder together. Filter by launcher, drive, genre or how far you got.', 'Loadout’s Library page: covers of games from every launcher on shelves such as Playing now and Ready to play, with collections and filters above'],
   game: ['One page for each game, even when you have it in two launchers.', 'A game’s page: hours, last time played, achievements, progress and rating'],
 };
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {

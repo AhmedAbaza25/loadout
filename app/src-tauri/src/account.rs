@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 const WINDOW: &str = "steam";
 const STORE: &str = "https://store.steampowered.com/";
@@ -69,13 +69,7 @@ fn open(app: &AppHandle, visible: bool) -> Result<WebviewWindow, String> {
         return Ok(w);
     }
     let at = format!("{STORE}{}", if visible { "login/" } else { "about/" });
-    WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(at.parse().map_err(|_| "bad address")?))
-        .title("Sign in to Steam")
-        .inner_size(960.0, 760.0)
-        .center()
-        .visible(visible)
-        .build()
-        .map_err(|e| e.to_string())
+    crate::frame::sign_in(app, WINDOW, "Sign in to Steam", &at, visible)
 }
 
 /// The same request that the heart on Steam's own pages sends. The number is a number, so nothing else can be asked with it.
@@ -189,6 +183,13 @@ pub fn read(app: &AppHandle, visible: bool) -> Result<Option<Library>, String> {
     }
     let _ = w.destroy();
     Ok(found)
+}
+
+/// The owner changed their mind. Closing the window ends the waiting in `read`.
+pub fn stop(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        let _ = w.destroy();
+    }
 }
 
 /// Forgets the sign-in by removing Steam's cookies.

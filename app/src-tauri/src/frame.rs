@@ -2,7 +2,33 @@
 //! On Windows the maximize button is covered by an invisible window that says "I am a maximize button": that is how
 //! Windows 11 knows where to open its snap layouts. It paints nothing, and tells the page when the pointer is on it.
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+/// A window for a store's own sign-in page. One the owner sees belongs to Loadout's window: it opens over its middle and stays above it,
+/// so it is never lost behind. A page may open the small window of Google, Apple or another account to sign in with.
+pub fn sign_in(app: &AppHandle, label: &str, title: &str, url: &str, visible: bool) -> Result<WebviewWindow, String> {
+    let main = app.get_webview_window("main").filter(|m| visible && m.is_visible().unwrap_or(false) && !m.is_minimized().unwrap_or(true));
+    let mut b = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url.parse().map_err(|_| "bad address")?))
+        .title(title)
+        .inner_size(960.0, 780.0)
+        .center()
+        .visible(visible)
+        .skip_taskbar(!visible)
+        .focused(visible)
+        .on_new_window(|to, _| if to.scheme() == "https" || to.as_str() == "about:blank" { NewWindowResponse::Allow } else { NewWindowResponse::Deny });
+    if let Some(m) = &main {
+        b = b.parent(m).map_err(|e| e.to_string())?;
+    }
+    let w = b.build().map_err(|e| e.to_string())?;
+    if let Some((Ok(at), Ok(size), Ok(own))) = main.map(|m| (m.outer_position(), m.outer_size(), w.outer_size())) {
+        let middle = |at: i32, size: u32, own: u32| at + (size as i32 - own as i32) / 2;
+        // a small Loadout window near the top must not push the title bar off the screen
+        let top = w.current_monitor().ok().flatten().map_or(0, |m| m.position().y);
+        let _ = w.set_position(PhysicalPosition::new(middle(at.x, size.width, own.width), middle(at.y, size.height, own.height).max(top)));
+    }
+    Ok(w)
+}
 
 /// Not on the main thread: a command that runs there is still inside the web view's own message, and a web view that is
 /// told its new size in the middle of that can keep the old one. That left the page small in a maximized window.
