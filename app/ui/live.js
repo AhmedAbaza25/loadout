@@ -1156,19 +1156,24 @@ const HOST = (() => {
   /* ---------- folders of games ---------- */
   /* The game that a folder or a file holds. Its Steam number is the surest, then a name from its own files, then the folder's name.
      A long name is tried again with fewer words, and that only gives something to choose from */
-  async function whose({ name, names = [], app: id, exe = '', path = '' }) {
+  const HOLDS = /^((my |old |new |pc |local |installed |steam |epic |gog )?(games?|setups?|library)|gaming|downloads?|desktop|documents|program files.*|common|steamapps|steam|epic|gog|backups?|new folder.*|stuff|files|others?)$/i;
+  async function whose({ name, names = [], app: id, exe = '', path = '', root = '' }) {
     if (id) { await assets(['s' + id], 1); const t = names1['s' + id]; if (t) { remember({ id: 's' + id, app: id, t }); return { t, sure: 1 } } }
-    const parts = path.split(/[\\/]/), stem = exe.split(/[\\/]/).pop(), all = [...new Set([...names, name, stem, parts.at(-2)].map(x => app.tidy(x || '')).filter(x => x.length > 1 && !app.PLAIN.test(x)))];
+    const parts = path.split(/[\\/]/), stem = exe.split(/[\\/]/).pop(), tidied = l => l.map(x => app.tidy(x || '')).filter(x => x.length > 1 && !app.PLAIN.test(x)), said = [...new Set(tidied([...names, name, stem]))];
+    /* the folder that holds it is only for a game whose own names say nothing. It is a guess that the owner confirms, and a folder that holds many games, such as D:\Games, says nothing about one */
+    const over = parts.slice(0, -1).join('/') == root.replace(/[\\/]+$/, '').split(/[\\/]/).join('/') ? [] : tidied(parts.slice(-2, -1)).filter(x => !HOLDS.test(x) && !said.includes(x)), all = [...said, ...over];
     let best = null;
-    // the folder that holds it is only for a game whose own names say nothing
     for (const [i, n] of all.entries()) {
       let m = app.match(n); const o = m.k?.own;
       // an entry that an earlier scan made from this very folder proves nothing
       if (o && !o.app && !o.kept && o.src == 'local' && o.path == path) m = {};
-      if (m.sure) return { t: m.k.t, sure: 1 };
-      const l = await find1(n), top = l[0]; if (top?.s >= .9) { remember(top.g); return { t: top.g.t, sure: 1 } }
+      const own1 = i < said.length; if (!own1 && best) break;
+      if (m.sure && own1) return { t: m.k.t, sure: 1 };
+      const l = await find1(n), top = l[0]; if (top?.s >= .9 && own1) { remember(top.g); return { t: top.g.t, sure: 1 } }
+      if (!own1 && !(top?.s >= .9 || m.sure)) break;
       if (top && top.s >= .55 && (!best || top.s > best.s)) best = { t: top.g.t, g: top.g, s: top.s };
       if (m.k && (!best || m.s > best.s)) best = { t: m.k.t, s: m.s };
+      if (best && !own1) best.s = Math.min(best.s, .8);
       if (best && i >= names.length) break;
     }
     if (!best) { const w = app.tidy(names[0] || name).split(' '); for (let n = w.length - 1; n > 0 && n > w.length - 4 && !best; n--) { const top = (await find1(w.slice(0, n).join(' ')))[0]; if (top?.s >= .75) best = { t: top.g.t, g: top.g, s: .6 } } }
@@ -1186,7 +1191,7 @@ const HOST = (() => {
       let next = 0, done = 0;
       await Promise.all(Array.from({ length: 4 }, async () => {
         while (next < list.length && !l?.gone) {
-          const i = next++, c = list[i], w = await whose(c).catch(() => ({})); if (l?.gone) return;
+          const i = next++, c = list[i], w = await whose({ ...c, root: dir }).catch(() => ({})); if (l?.gone) return;
           rows[i] = [c.name, c.kind, c.size / GB, c.path, c.exe, c.sure, w.t, w.sure ? 1 : w.s || 0];
           if (l) { l.at(.5 + ++done / list.length / 2, `${done} of ${list.length}`); if (w.sure || c.sure || w.s >= .75) l.row(c.name, w.sure && w.t) }
         }
@@ -1484,7 +1489,11 @@ const HOST = (() => {
   return {
     state: null, accent: null, here, known, pc: null, money, moved: () => moved(), lookup, chosen: g => remember(g), again: (id, p) => again(id, p).catch(e => app.toast(String(e))), watching: () => targets(), rescan: () => reread(connected()).catch(() => {}),
     best, snap: g => g.snap || '', widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: keep, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
-    restart() { drives(boot.drives); app.save(); targets(); app.A.hello() },
+    /* starting over also signs out everywhere, and lets go of what the accounts and the past gave */
+    restart(was) {
+      if (was?.told?.steamIn) run('steam_forget').catch(() => {}); for (const k of WITH) if (was?.told?.in?.[k]) run('store_forget', { store: k }).catch(() => {});
+      run('deals_key', { key: '' }).then(() => app.itad.on = 0).catch(() => {}); for (const k of ['_past', '_xb', '_none', '_series']) facts.keep(k, undefined); GONE = null; for (const k in LOWS) delete LOWS[k];
+      drives(boot.drives); app.save(); targets(); app.A.hello() },
     /* reads the PC and what was saved, then the interface can start */
     async start() {
       const t0 = facts.open(); boot = await run('boot'); await t0;

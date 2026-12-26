@@ -272,8 +272,8 @@ const SETG={'Your games':{connections:['Launchers and folders','lib','Where your
 /* pages that moved into another one */
 const MOVED={topbar:'layout'};
 /* what the app knows about a newer version of itself. live.js fills it in; the prototype only shows how it looks */
-const up={now:'0.3.8',st:'',v:'',notes:[],at:0,part:0,err:''};
-const NEWS=['The picture of your year has more room, and its games fill it to the edge','Loadout moves to a new key for checking its updates. Install this version to keep getting them'];
+const up={now:'0.3.9',st:'',v:'',notes:[],at:0,part:0,err:''};
+const NEWS=["A game in a folder with a general name, like Games, no longer gets another game's name","Your library is saved more safely, and a damaged file never replaces the good copy","An update waits until your game is closed, also when you close Loadout","Start over signs you out of every store"];
 let setq='';
 /* every setting by its name and its words, read from the pages themselves so that nothing is missing from the search */
 let setAll=null,setAt=0;
@@ -1062,7 +1062,7 @@ dlg.addEventListener('submit',e=>{e.preventDefault();const v=i=>$('#n-'+i)?.valu
  if(k=='newcol')withUndo('Collection added',()=>{S.cols.push({id,n:t,at:Date.now()});if(a.g)game(a.g).cols.push(id)});
  if(k=='rencol')withUndo('Collection renamed',()=>S.cols.find(c=>c.id==a.id).n=t);
  if(k=='drive')withUndo('Drive renamed',()=>drv(a.id).n=t);
- if(k=='reset'){try{localStorage.removeItem(KEY)}catch{}S=fresh();samples();save();tintAll();go('home');render();HOST?.restart()}});
+ if(k=='reset'){const was=S;try{localStorage.removeItem(KEY)}catch{}S=fresh();samples();save();tintAll();go('home');render();HOST?.restart(was)}});
 /* a new local game; a known title brings its cover, genres and details with it */
 /* the drawn cover of a game that has no picture */
 function make(t,fact,id){const c=(HOST?[...HOST.known.map(k=>k.g),...CAT]:CAT).find(g=>g.t.toLowerCase()==t.toLowerCase()&&!game(g.id)),i=INFO[c?.id||LOCALID[t]],g={id:c?.id||id,t:c?.t||t,src:'local',...(HOST&&c?.app?{app:c.app}:{}),...fact,hrs:0,stat:'new',pct:0,got:0,tot:0,rate:0,tags:c?.tags||T[LOCALID[t]]||[],year:i?.[5]?new Date(i[5]).getFullYear():0,dev:i?.[9]||'',last:0,added:Date.now(),notes:'',cols:F.col&&cur.startsWith('col-')?[F.col]:[]};S.games.push(g);return g}

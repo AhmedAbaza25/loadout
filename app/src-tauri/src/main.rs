@@ -99,11 +99,19 @@ fn read_state(dir: &Path) -> Option<String> {
 }
 
 /// Written beside the old file and then swapped in, so a power cut cannot leave half a library.
+/// Two saves can be asked for at almost the same time, and they use the same files, so they go one after the other.
 fn write_state(dir: &Path, state: &str) -> Res<()> {
-    serde_json::from_str::<serde::de::IgnoredAny>(state).map_err(say)?;
+    use std::io::Write;
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let whole = |s: &str| serde_json::from_str::<serde::de::IgnoredAny>(s).map_err(say);
+    whole(state)?;
     let (file, new) = (dir.join("library.json"), dir.join("library.new.json"));
-    std::fs::write(&new, state).map_err(say)?;
-    if file.exists() {
+    let mut f = std::fs::File::create(&new).map_err(say)?;
+    f.write_all(state.as_bytes()).and_then(|_| f.sync_all()).map_err(say)?;
+    drop(f);
+    // a damaged file never takes the place of the good copy
+    if std::fs::read_to_string(&file).is_ok_and(|s| whole(&s).is_ok()) {
         std::fs::copy(&file, dir.join("library.bak.json")).map_err(say)?;
     }
     std::fs::rename(&new, &file).map_err(say)
@@ -767,7 +775,9 @@ fn main() {
         .run(|app, e| {
             if let RunEvent::Exit = e {
                 widget::keep(app);
-                if app.state::<Core>().update_on_exit.load(Ordering::Relaxed) {
+                let core = app.state::<Core>();
+                // never while a game is running: it goes in the next time the app closes
+                if core.update_on_exit.load(Ordering::Relaxed) && core.playing.lock().unwrap().is_none() {
                     let _ = data(app).and_then(|d| update::apply(&d, false, true));
                 }
             }
@@ -798,6 +808,22 @@ mod tests {
         assert_eq!(read_state(&t.0).unwrap(), r#"{"v":2}"#);
         t.put("library.json", "{\"v\":");
         assert_eq!(read_state(&t.0).unwrap(), r#"{"v":1}"#);
+        // the damaged file is not kept as the copy
+        write_state(&t.0, r#"{"v":3}"#).unwrap();
+        assert_eq!(std::fs::read_to_string(t.0.join("library.bak.json")).unwrap(), r#"{"v":1}"#);
+    }
+
+    #[test]
+    fn saves_at_the_same_time_leave_a_whole_library() {
+        let t = Tmp::new("race");
+        let big = "x".repeat(400_000);
+        std::thread::scope(|s| {
+            for n in 0..8 {
+                let (dir, big) = (&t.0, &big);
+                s.spawn(move || write_state(dir, &format!(r#"{{"v":{n},"t":"{big}"}}"#)).unwrap());
+            }
+        });
+        assert!(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(t.0.join("library.json")).unwrap()).is_ok());
     }
 
     #[test]
