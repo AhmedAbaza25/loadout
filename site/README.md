@@ -4,13 +4,19 @@ One page, no build step. Open it through a server: `cd site && python3 -m http.s
 
 - `index.html`, `style.css`, `site.js`: the page.
 - `gem.js`, `widget-view.js`, `widget.css`: copies from `prototype/`, so the stones and the widget are the app's own. Copy them again after a change there.
-- `img/`: pictures of the app. **The games in them are invented** and their covers are drawn in `make/art.js`, so no other company's art is on the page or in this folder.
+- `img/`: pictures of the app. The covers in them, and in `img/covers/`, belong to the games' publishers and are not under this repository's license. If one asks for a cover to come out, take that game out of the samples and take the pictures again.
 - `fonts/`: Sora and Instrument Sans (SIL Open Font License).
 - The download goes to the `loadout-releases` repository. The version number is read from its `latest.json`.
 
 ## New pictures after the app changes
+With the real covers (only in the private repository, because the public prototype has invented games):
 ```
-node site/make/covers.js     # draws the covers and banners (needs Playwright)
-python3 site/make/demo.py    # a copy of the prototype with the invented games
-node site/make/shots.js      # takes the pictures and puts them in img/
+python3 site/make/real.py    # a copy of the prototype with its real sample games
+node site/make/shots.js      # takes the pictures and puts them in img/ (needs Playwright)
+```
+With the invented games of `make/art.js`:
+```
+node site/make/covers.js
+python3 site/make/demo.py
+node site/make/shots.js demo
 ```

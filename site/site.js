@@ -18,7 +18,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click
 }));
 
 /* the widget. A press on a game starts its clock, the way a game that opens does in the app */
-const GAMES = [['suns', 'Nine Red Suns', 64], ['city', 'Midnight Circuit', 33], ['farm', 'Juniper Farm', 44], ['motel', 'Low Tide Motel', 16], ['works', 'Smokestack Republic', 43], ['peak', 'Kestrel Peak', 43]];
+const GAMES = [['eldenring', 'Elden Ring', 64], ['cyberpunk', 'Cyberpunk 2077', 33], ['stardew', 'Stardew Valley', 44], ['hollowknight', 'Hollow Knight', 70], ['hades', 'Hades', 78], ['rdr2', 'Red Dead Redemption 2', 31]];
 let on = 0, from = Date.now() - 4128e3;
 const drawWidget = () => {
   const f = new FormData($('#wf')), wide = innerWidth > 1140, few = innerWidth <= 640;

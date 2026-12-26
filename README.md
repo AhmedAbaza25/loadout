@@ -76,4 +76,4 @@ The code is under the [GNU General Public License, version 3](LICENSE): use it, 
 - The installer script started from [Tauri's](https://github.com/tauri-apps/tauri) template.
 - The store icons are from [Simple Icons](https://simpleicons.org). The stores' names and marks belong to their owners, and Loadout is not made or approved by any of them.
 - The fonts are Sora and Instrument Sans, under the SIL Open Font License.
-- The games in `prototype/` and `site/` are invented, and their covers were drawn for this project.
+- The games in `prototype/` are invented. The covers in the pictures on this page belong to the games' publishers, and Loadout is not made or approved by them. They are not under the license above.
