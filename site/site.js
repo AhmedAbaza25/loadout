@@ -9,7 +9,13 @@ const $ = s => document.querySelector(s), still = matchMedia('(prefers-reduced-m
 const eye = new IntersectionObserver(l => { for (const e of l) near[e.isIntersecting ? 'add' : 'delete'](e.target); if (near.size) show(false) }); for (const q of ['#top', '.glass']) eye.observe($(q));
 addEventListener('scroll', () => { const d = scrollY - was; was = scrollY; if (d > 0) { up = 0; if (d > 2) show(false) } else if ((up -= d) > 24 && !near.size) show(true) }, { passive: true }) }
 /* a phone cannot open the installer, so there the buttons send the page to the PC */
-if (/Android|iPhone|iPad/i.test(navigator.userAgent) && navigator.share) for (const a of document.querySelectorAll('.dl')) { a.lastChild.textContent = a.matches('.get') ? 'Send to my PC' : 'Send it to my PC'; a.querySelector('use').setAttribute('href', '#i-send'); a.addEventListener('click', e => { e.preventDefault(); navigator.share({ title: document.title, url: location.href.split('#')[0] }).catch(() => {}) }) }
+const PHONE = /Android|iPhone|iPad/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent), OS = PHONE ? '' : /Macintosh/.test(navigator.userAgent) ? 'mac' : /Linux|X11/.test(navigator.userAgent) && !/CrOS/.test(navigator.userAgent) ? 'linux' : '';
+if (PHONE && navigator.share) for (const a of document.querySelectorAll('.dl')) { a.lastChild.textContent = a.matches('.get') ? 'Send to my PC' : 'Send it to my PC'; a.querySelector('use').setAttribute('href', '#i-send'); a.addEventListener('click', e => { e.preventDefault(); navigator.share({ title: document.title, url: location.href.split('#')[0] }).catch(() => {}) }) }
+/* nor can a Mac or a Linux PC: a Mac copies the link for the PC, and Linux says that its version is coming and leads to the page it will be on */
+if (OS) { document.documentElement.dataset.os = OS; const say = (a, long, short) => a.lastChild.textContent = a.matches('.get') ? short : long, words = { mac: ['For Windows PCs only. ', 'Loadout is for Windows only'], linux: ['Ready for Windows now. ', 'Windows now, Linux soon'] }[OS]; $('.hero .fine').prepend(words[0]); $('.glass .ask').textContent = words[1];
+for (const a of document.querySelectorAll('.dl')) if (OS == 'linux') { say(a, 'Coming soon to Linux', 'Linux: soon'); a.querySelector('svg').remove(); a.href = 'https://github.com/AhmedAbaza25/loadout-releases' } else { say(a, 'Copy the link for my PC', 'Copy link'); a.querySelector('use').setAttribute('href', '#i-send'); let back = 0;
+a.addEventListener('click', async e => { e.preventDefault(); const link = document.querySelector('[rel=canonical]').href; let ok = 1; try { await navigator.clipboard.writeText(link) } catch { const t = document.createElement('textarea'); t.value = link; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); a.focus() }
+say(a, ok ? 'Link copied' : 'Open this page on your PC', ok ? 'Copied' : 'Open on a PC'); clearTimeout(back); back = setTimeout(() => say(a, 'Copy the link for my PC', 'Copy link'), 2600) }) } }
 fetch('https://raw.githubusercontent.com/AhmedAbaza25/loadout-releases/main/latest.json').then(r => r.json()).then(v => { if (/^[\d.]+$/.test(v.version)) $('#ver').textContent = `, version ${v.version}` }).catch(() => {});
 
 /* the inventory on the first screen: five slots, like a player's item bar. It goes from one to the next until somebody picks one */
@@ -17,6 +23,12 @@ fetch('https://raw.githubusercontent.com/AhmedAbaza25/loadout-releases/main/late
 const pick = i => { n = i; all.forEach((b, k) => b.setAttribute('aria-pressed', k == i)); name.textContent = all[i].getAttribute('aria-label'); text.textContent = all[i].dataset.t };
 all.forEach((b, i) => { for (const e of ['click', 'pointerenter']) b.addEventListener(e, () => { clearInterval(timer); pick(i) }) });
 if (!still.matches) timer = setInterval(() => document.hidden || pick((n + 1) % all.length), 2600) }
+
+/* a folder that Loadout reads: a light goes down the list, and each name turns into its game. It runs when the list comes into view and on the button */
+{ const box = $('#dir'), rows = [...box.querySelectorAll('li')], path = box.querySelector('.path span'); let timers = [];
+const read = () => { timers.forEach(clearTimeout); box.classList.remove('done'); rows.forEach(r => r.classList.remove('got')); path.textContent = 'Reading'; void box.offsetWidth; box.classList.add('go');
+timers = [...rows.map((r, i) => setTimeout(() => r.classList.add('got'), 420 + i * 368)), setTimeout(() => { box.classList.replace('go', 'done'); path.textContent = '4 games found' }, 560 + rows.length * 368)] };
+if (matchMedia('(prefers-reduced-motion:reduce)').matches) { rows.forEach(r => r.classList.add('got')); path.textContent = '4 games found'; $('#scan').remove() } else { box.classList.add('wait'); new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); read() } }, { threshold: .45 }).observe(box); $('#scan').addEventListener('click', read) } }
 
 /* pages of the app: the window stays in view while you scroll, and the pages pass through it in a stream, like the cartridges: one turns away to the upper left while the next turns to face you from the lower right. With reduced motion, or on a very low screen, they stand one under another */
 {

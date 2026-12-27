@@ -61,6 +61,11 @@
  </div>
 </div></section>
 
+<section class="ink" id="folders"><svg class="cut back" aria-hidden="true"><path d="M0 90V88H4390C4420 88 4437 80 4457 68.500L4543 19.500C4563 8 4580 0 4610 0H9000V90z"/></svg><div class="in cols">
+ <div><h2>Games outside the launchers count too</h2><p>Choose a folder. Loadout finds the games and setup files in it, and leaves out what is not a game.</p><p>Hours and achievements come from the game’s own saves, when it writes them there. The numbers here are an example.</p><p class="cta"><button class="btn re" id="scan"><svg aria-hidden="true"><use href="#i-folder"/></svg>Read the folder again</button></p></div>
+ <div class="dir" id="dir"><p class="path"><svg aria-hidden="true"><use href="#i-folder"/></svg>D:\Games<span></span></p><ul><li><span class="raw"><svg aria-hidden="true"><use href="#i-games"/></svg>Factorio_2.0</span><span class="made"><img src="img/covers/factorio.webp" alt="" width="300" height="450" loading="lazy"><b>Factorio</b><i>38 h<u>, 18% of achievements</u></i></span></li><li><span class="raw"><svg aria-hidden="true"><use href="#i-games"/></svg>HoMM3 HD</span><span class="made"><img src="img/covers/homm3.webp" alt="" width="300" height="450" loading="lazy"><b>Heroes III</b><i>19 h<u>, 30% of achievements</u></i></span></li><li class=no><span class="raw"><svg aria-hidden="true"><use href="#i-shots"/></svg>Holiday photos</span><span class="made"><b>Not a game, left out</b></span></li><li><span class="raw"><svg aria-hidden="true"><use href="#i-games"/></svg>terraria-v1.4</span><span class="made"><img src="img/covers/terraria.webp" alt="" width="300" height="450" loading="lazy"><b>Terraria</b><i>29 h<u>, 29% of achievements</u></i></span></li><li><span class="raw"><svg aria-hidden="true"><use href="#i-setups"/></svg>FTL_setup.exe</span><span class="made"><img src="img/covers/ftl.webp" alt="" width="300" height="450" loading="lazy"><b>FTL</b><i>Setup file<u>, ready to install</u></i></span></li></ul></div>
+</div></section>
+
 <section class="paper" id="launchers"><svg class="cut back" aria-hidden="true"><path d="M0 90V88H4390C4420 88 4437 80 4457 68.500L4543 19.500C4563 8 4580 0 4610 0H9000V90z"/></svg><div class="in cols">
  <div><h2>What Loadout reads from each launcher</h2><p>Some launchers share more than others. This is what you get from each one today.</p><p>In every case Loadout counts your play time itself from the day you install it.</p><p>Discover also shows what is new, popular and on sale on itch.io.</p>
  <ul class="key"><li><i class="k y"></i>Read from your PC</li><li><i class="k s"></i>After you sign in on the store’s own page</li><li><i class="k n"></i>Not available yet</li></ul></div>
@@ -101,12 +106,19 @@
  </dl>
 </div></section>
 
+<section class="paper" id="steps"><div class="in"><h2>Three steps to start</h2><ol>
+ <li><b aria-hidden="true">1</b><h3>Download it</h3><p>It is 9 MB, and there is no Loadout account to make.</p></li>
+ <li><b aria-hidden="true">2</b><h3>Choose your launchers</h3><p>The ones on your PC are already picked. Add your own folders too.</p></li>
+ <li><b aria-hidden="true">3</b><h3>Play</h3><p>Your games show up, and their covers, hours and achievements fill in.</p></li>
+</ol></div></section>
+
 <section class="paper qa" id="questions"><div class="in cols"><h2>Before you install</h2><div>
  <details><summary>Why does Windows show a warning?<svg aria-hidden="true"><use href="#i-down"/></svg></summary><p>The installer is not signed yet, so Windows says it does not know the publisher. The <a href="https://github.com/AhmedAbaza25/loadout-releases">release page</a> lists the SHA-256 of each installer, so you can check that your file is the same one.</p></details>
  <details><summary>Do I still need Steam, Epic and the others?<svg aria-hidden="true"><use href="#i-down"/></svg></summary><p>Yes. A game that belongs to a launcher still starts through it. Loadout is the one place you start them from.</p></details>
+ <details><summary>Why not Playnite?<svg aria-hidden="true"><use href="#i-down"/></svg></summary><p>Playnite is very good, and it can do things Loadout cannot, such as emulators, add-ons and themes. Loadout is for you if you want it ready from the start: what to play tonight, your year in games, stones to open and a widget are all built in. You can keep both and compare.</p></details>
  <details><summary>I use Playnite. Can I bring my library?<svg aria-hidden="true"><use href="#i-down"/></svg></summary><p>Yes. Loadout reads the Playnite library on your PC and shows what would come in: hours, sessions, achievements, ratings, notes and collections. You choose what to bring. Playnite’s own files are only read, never changed.</p></details>
  <details><summary>What does it cost?<svg aria-hidden="true"><use href="#i-down"/></svg></summary><p>Nothing. There is no paid version. The code is open under the AGPL-3.0 license, so anyone can read it, change it and share it on the same terms.</p></details>
- <details><summary>Does it run on Linux?<svg aria-hidden="true"><use href="#i-down"/></svg></summary><p>Not yet. It is being built with Linux in mind, and Windows comes first.</p></details>
+ <details><summary>Does it run on Linux?<svg aria-hidden="true"><use href="#i-down"/></svg></summary><p>Linux is coming soon. Windows is ready now.</p></details>
  <details><summary>How does it update?<svg aria-hidden="true"><use href="#i-down"/></svg></summary><p>It looks for a new version, checks its signature and installs it when you close the app, never while a game is running. You can make it ask first, or turn it off.</p></details>
 </div></div></section>
 

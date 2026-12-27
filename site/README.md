@@ -19,6 +19,8 @@ One page, no build step. Open it through a server: `cd site && python3 -m http.s
 - Icons are pixel art, drawn as grids of letters in `make/icons.js`, which writes them into `index.html`. Two things are never drawn that way: Loadout's own logo and the marks of the launchers.
 - `#inv` on the first screen is a player's item bar: five slots with what Loadout does. Its icons are in `make/icons.js` too, and the words are in `data-t` in `index.html`.
 - Between the first screen and the pages of the app: `far` in `site.js` goes from 1 to 0 while the next section comes up. The first screen fades (`--out`), and the first window stands up out of its tilt. It follows the scroll both ways, and is off with reduced motion and on very low windows.
+- `#folders`: a folder that Loadout reads. The rows are in `index.html`, and `site.js` runs the light down them when they come into view and on the button. The numbers are the sample library's.
+- The download buttons follow the visitor: a phone sends the page to the PC, a Mac copies its link, and Linux says that its version is coming (`OS` in `site.js`). Change that one when there is a Linux version.
 - `#slim` is the header with the download in it. It comes when somebody scrolls up.
 - Where pixels belong: icons, the item bar, the loader's number, the name tag of the first screen, the desk and the arcade. Headings and text stay in Sora and Instrument Sans.
 - `gem.js`, `widget-view.js`, `widget.css`: copies from `prototype/`, so the stones and the widget are the app's own. Copy them again after a change there.
