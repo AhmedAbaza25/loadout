@@ -9,7 +9,11 @@ permissions:
   actions: read
 jobs:
   scan:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
       run:
@@ -17,8 +21,14 @@ jobs:
     steps:
       - name: Turn Defender on with its cloud
         run: |
-          Set-Service WinDefend -StartupType Automatic -ErrorAction SilentlyContinue
-          Start-Service WinDefend -ErrorAction SilentlyContinue
+          reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender" /s
+          reg delete "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender" /f
+          Get-Service WinDefend, WdNisSvc, wscsvc -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType
+          sc.exe config WinDefend start= auto
+          sc.exe start WinDefend
+          & "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" -wdenable
+          Start-Sleep 15
+          Get-Service WinDefend | Format-Table Name, Status, StartType
           Get-MpPreference | Select-Object -ExpandProperty ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
           Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples -CloudBlockLevel High -DisableBlockAtFirstSeen $false -DisableRealtimeMonitoring $false -DisableIOAVProtection $false -DisableArchiveScanning $false
           Update-MpSignature -ErrorAction Continue
@@ -36,7 +46,10 @@ jobs:
           gh run download $run -R $env:GITHUB_REPOSITORY -n Loadout-setup -D C:/scan/built
           Get-FileHash C:/scan/built/* -ErrorAction Continue | Format-List Path, Hash
           7z x -y -oC:/scan/now/inside C:/scan/now/Loadout-setup.exe | Select-Object -Last 3
-          foreach ($d in 'now', 'built') {
+          # the harmless file every antivirus must report: without it the answer below means nothing
+          New-Item -ItemType Directory C:/scan/control | Out-Null
+          [IO.File]::WriteAllText('C:/scan/control/eicar.txt', 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD' + '-ANTIVIRUS-TEST-FILE!$H+H*')
+          foreach ($d in 'control', 'now', 'built') {
             "=== $d"
             & "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" -Scan -ScanType 3 -File "C:\scan\$d" -DisableRemediation
             "exit $LASTEXITCODE"
