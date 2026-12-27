@@ -29,6 +29,8 @@
   "bundle": {
     "active": true,
     "publisher": "Loadout",
+    "copyright": "Copyright (C) 2026 Abaza. AGPL-3.0",
+    "homepage": "https://loadout-game.vercel.app",
     "shortDescription": "All your PC games in one library",
     "targets": ["nsis", "deb", "appimage"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
