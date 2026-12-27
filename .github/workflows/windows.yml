@@ -85,10 +85,15 @@ jobs:
         run: |
           $release = Resolve-Path src-tauri/target/release
           Copy-Item ../out/app/loadout.exe $release/loadout.exe -Force
+          $out = Resolve-Path ../out/installer
           $script = Join-Path $release 'nsis/x64/installer.nsi'
-          & "$env:LOCALAPPDATA/tauri/NSIS/makensis.exe" /INPUTCHARSET UTF8 /V2 $script
+          # Tauri fetched NSIS for its own build, in a folder that carries the version in its name
+          $nsis = Get-ChildItem "$env:LOCALAPPDATA/tauri" -Recurse -Filter makensis.exe | Sort-Object { $_.FullName.Length } | Select-Object -First 1
+          if (-not $nsis) { throw 'NSIS is not where Tauri keeps its tools' }
+          Set-Location (Split-Path $script)
+          & $nsis.FullName -INPUTCHARSET UTF8 -OUTPUTCHARSET UTF8 -V2 $script
           if ($LASTEXITCODE) { throw 'The installer was not packed' }
-          Move-Item (Join-Path $release 'nsis/x64/nsis-output.exe') ../out/installer/Loadout-setup.exe -Force
+          Move-Item (Join-Path $release 'nsis/x64/nsis-output.exe') $out/Loadout-setup.exe -Force
       - name: Upload the installer
         id: installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
