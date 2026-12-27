@@ -206,9 +206,11 @@ fn accent() -> Option<String> {
     pc::accent()
 }
 
-#[tauri::command(async)]
-fn page(app: AppHandle, url: String, max_age: u64) -> Res<net::Page> {
-    net::get(&data(&app)?.join("cache"), &url, max_age)
+#[tauri::command]
+async fn page(app: AppHandle, url: String, max_age: u64) -> Res<net::Page> {
+    /* on the threads kept for waiting, so that many pages can be asked for at once on any PC */
+    let cache = data(&app)?.join("cache");
+    tauri::async_runtime::spawn_blocking(move || net::get(&cache, &url, max_age)).await.map_err(|e| e.to_string())?
 }
 
 /// The system's file window, tied to the app's so that a second one cannot open behind it.
@@ -687,7 +689,7 @@ fn report(to: &str, saves: serde_json::Value) -> std::io::Result<()> {
     let v = serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"), "pc": pc::read(), "hertz": pc::hertz(None), "accent": pc::accent(), "drives": pc::drives(),
         "here": stores::here(&place), "steam": steam::root().map(|r| steam::scan(&r)), "steam files": steam::root().map(|r| steam::seen(&r)), "epic files": epic::seen(&epic::Dirs::here()), "battle.net files": battlenet::seen(&battlenet::files()), "others": stores::scan(&all, &place),
-        "saves without a time": saves, "sign-ins": signin::wrong(), "crash": std::fs::read_to_string(crash_file()).ok(),
+        "saves without a time": saves, "sign-ins": signin::wrong(), "itch.io": net::itch_wrong(), "crash": std::fs::read_to_string(crash_file()).ok(),
     });
     std::fs::write(to, serde_json::to_string_pretty(&v).unwrap_or_default())
 }

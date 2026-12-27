@@ -5,7 +5,7 @@ Loadout has no account, no server of its own and no analytics. Your library, hou
 ## What it sends
 To show covers, prices, achievements and guides, Loadout asks stores and public sites about games. As with any website, they see your IP address and what was asked for: the name or number of a game, and for prices your country.
 
-- **Games, covers, prices, guides:** Steam, Epic, GOG, Xbox and Microsoft, CheapShark, IsThereAnyDeal (only with your own key), SteamSpy, GamerPower, GOGDB, Wikidata, Wikipedia, PCGamingWiki, Arqade (Stack Exchange).
+- **Games, covers, prices, guides:** Steam, Epic, GOG, Xbox and Microsoft, itch.io, CheapShark, IsThereAnyDeal (only with your own key), SteamSpy, GamerPower, GOGDB, Wikidata, Wikipedia, PCGamingWiki, Arqade (Stack Exchange).
 - **Updates, the list of save places and pictures of old games:** GitHub. Settings, Updates turns updates off.
 - **Currency:** open.er-api.com, for the rate of the day.
 

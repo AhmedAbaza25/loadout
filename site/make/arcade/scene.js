@@ -1,0 +1,87 @@
+/* The arcade machine of the last section, as a 3D scene in the same night garden as the widget's desk (make/desk): it stands in the grass with a player's gear around it.
+   shoot.js draws it small and turns it into pixel art, twice: wide, and with ?tall for a phone. The words on its screen are the page's own: GLASS says where the screen is, in parts of the picture.
+   DRAW(t) draws one moment of a loop that goes from 0 to 1. DRAW(0, state) draws the stick pushed to a side (l, r, u, d), a button held down (0 to 3), all lights off (off) or on (lit): the page puts those parts over the loop when somebody plays. */
+import * as T from 'three';
+const tall = new URLSearchParams(location.search).has('tall'), [W, H] = tall ? [240, 444] : [480, 322], LIME = '#c6ff00';
+/* half the width of the machine, and of its glass: across, up, and how high it hangs. FLOOR is the ground */
+const A = tall ? 3.7 : 5.6, SW = tall ? 2.95 : 4.45, SH = tall ? 2.85 : 2.42, SY = .75, LOW = SY - SH - .5, TOP = SY + SH + .45, SG = TOP + 1.15, FLOOR = LOW - 3.1, VIEW = tall ? 15.98 : 14.9, MID = tall ? -.2 : -.02;
+let seed = 11; const rnd = (a = 0, b = 1) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647) };
+const S = new T.Scene, cam = new T.PerspectiveCamera(24, W / H, .1, 120), R = new T.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true }), FAR = VIEW / 2 / Math.tan(12 * Math.PI / 180);
+R.setSize(W, H, false); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap; R.toneMapping = T.NoToneMapping; document.body.append(R.domElement);
+S.background = new T.Color('#0c1a14'); S.fog = new T.Fog('#0b1c17', FAR + 3, FAR + 24); cam.position.set(0, MID + 1.1, FAR + 1); cam.lookAt(0, MID, 0);
+const mat = (c, o) => new T.MeshLambertMaterial({ color: c, ...o }), lit = (c, e) => mat(c, { emissive: e }), add = (g, m, x = 0, y = 0, z = 0, to = S) => { const a = new T.Mesh(g, m); a.position.set(x, y, z); a.castShadow = a.receiveShadow = true; to.add(a); return a }, box = (w, h, d) => new T.BoxGeometry(w, h, d), rod = (r, l, n = 16, q = r) => new T.CylinderGeometry(r, q, l, n);
+const flat = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return new T.MeshBasicMaterial({ map: t, fog: false }) };
+/* light: a cool night, a lime moon through the leaves, and the glow of the screen */
+S.add(new T.HemisphereLight('#4d8f8a', '#14201a', 1.2));
+const sun = new T.DirectionalLight('#e9ffb0', 2.7); sun.position.set(-6, 12, 13); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 13, bottom: -13, far: 50 }); sun.shadow.bias = -.002; S.add(sun);
+const lamp = (c, i, x, y, z, d) => { const l = new T.PointLight(c, i, d, 1.6); l.position.set(x, y, z); S.add(l); return l }; lamp(LIME, 34, 0, SY, 4.4, 12); lamp(LIME, 20, 0, LOW - 1.6, 6.4, 10);
+
+/* the garden: leaves all around, grass, and the ground */
+const leaf = (() => { const s = new T.Shape; s.moveTo(0, 0); s.quadraticCurveTo(.34, .32, 0, 1); s.quadraticCurveTo(-.34, .32, 0, 0); return new T.ShapeGeometry(s, 3) })(), sway = [];
+const many = (n, geo, m, color, set, tint) => { const a = new T.InstancedMesh(geo, m, n), o = new T.Object3D, c = new T.Color; for (let i = 0; i < n; i++) { const move = set(o, i); o.updateMatrix(); a.setMatrixAt(i, o.matrix); if (move) sway.push([a, i, o.position.clone(), o.rotation.clone(), o.scale.clone(), move, o.position.x * .5 + o.position.y * .3]); a.setColorAt(i, tint(c.set(color))) } a.castShadow = a.receiveShadow = true; S.add(a) };
+const leaves = (n, color, place, size, move = 0) => { let l; many(n, leaf, mat('#fff', { side: 2 }), color, o => { const [x, y, z, b = 1] = place(); l = b; o.position.set(x, y, z); o.rotation.set(rnd(-1.1, .5), rnd(-.8, .8), rnd(0, 6.28)); o.scale.setScalar(size * rnd(.7, 1.35)); return move }, c => c.offsetHSL(rnd(-.03, .03), rnd(-.1, .1), rnd(-.045, .05)).multiplyScalar(l)) };
+const X = tall ? 9 : 15;
+leaves(tall ? 2600 : 4600, '#17443d', () => [rnd(-X - 3, X + 3), rnd(FLOOR, 9), rnd(-11, -8), .75], 1.25);
+leaves(tall ? 1100 : 2200, '#2f7a4a', () => { const a = rnd(-1, 1); return [a * X, FLOOR + rnd(0, 2.6) + Math.abs(a) * 2.6, rnd(-6, -3), .9] }, .95, .035);
+leaves(tall ? 700 : 1300, '#6fb52c', () => { const s = rnd() < .5 ? -1 : 1, a = rnd(); return [s * (A * .9 + a * 7), MID + VIEW / 2 + rnd(-1.5, 1) - (1 - a) * .3, rnd(-3, 0), 1.25] }, .85, .1);
+if (!tall) leaves(900, '#0e2c2a', () => [(rnd() < .5 ? -1 : 1) * rnd(11.4, 14.5), rnd(FLOOR, 6), rnd(2, 4), .9], 1.3);
+const soil = add(new T.PlaneGeometry(60, 40), mat('#1d3a1c'), 0, FLOOR, 0); soil.rotation.x = -Math.PI / 2;
+many(tall ? 4200 : 7600, new T.ConeGeometry(.055, 1, 3), mat('#fff'), '#3f8a35', (o, i) => { const z = rnd(-5, 9); o.position.set(rnd(-X, X), FLOOR + .25, z); o.rotation.set(0, 0, rnd(-.35, .35)); o.scale.set(1, rnd(.4, 1.1), 1); return i % 4 ? 0 : .1 }, c => c.offsetHSL(rnd(-.03, .03), 0, rnd(-.13, .04)));
+
+/* the machine */
+const body = mat('#23594a'), dark = mat('#14302a'), black = mat('#0a100e'), hot = lit('#9fd400', '#557200');
+/* the glass: a rectangle whose sides swell a little */
+const glass = (w, h, r = .5, b = .16) => { const s = new T.Shape; s.moveTo(-w + r, h); s.quadraticCurveTo(0, h + b, w - r, h); s.quadraticCurveTo(w, h, w, h - r); s.quadraticCurveTo(w + b, 0, w, -h + r); s.quadraticCurveTo(w, -h, w - r, -h); s.quadraticCurveTo(0, -h - b, -w + r, -h); s.quadraticCurveTo(-w, -h, -w, -h + r); s.quadraticCurveTo(-w - b, 0, -w, h - r); s.quadraticCurveTo(-w, h, -w + r, h); return s };
+const ring = (o, w, h, d, m, z) => { o.holes.push(new T.Path(glass(w, h).getPoints(16))); return add(new T.ExtrudeGeometry(o, { depth: d, bevelEnabled: false, curveSegments: 16 }), m, 0, SY, z) };
+const rect = (x0, y0, x1, y1) => new T.Shape([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => new T.Vector2(...p)));
+ring(rect(-A, LOW - SY, A, TOP - SY), SW + .1, SH + .1, .3, body, -.1); ring(glass(SW + .42, SH + .38), SW + .1, SH + .1, .5, dark, .1); ring(glass(SW + .2, SH + .2), SW + .04, SH + .04, .56, hot, .1);
+{ const g = new T.ShapeGeometry(glass(SW + .06, SH + .06), 16), p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / SW / 2.2 + .5, p.getY(i) / SH / 2.2 + .5);
+  add(g, flat(960, 600, (x, w, h) => { const d = x.createRadialGradient(w / 2, h * .47, 0, w / 2, h / 2, Math.hypot(w, h) * .52); d.addColorStop(0, '#d0ff26'); d.addColorStop(.62, '#c6ff00'); d.addColorStop(.86, '#a8e000'); d.addColorStop(1, '#7fb000'); x.fillStyle = d; x.fillRect(0, 0, w, h) }), 0, SY, .3) }
+/* a board between two lines in the side view, given as z and y */
+const board = (z0, y0, z1, y1, t, m) => { const a = add(box(A * 2, Math.hypot(z1 - z0, y1 - y0), t), m, 0, (y0 + y1) / 2, (z0 + z1) / 2); a.rotation.x = Math.atan2(z1 - z0, y1 - y0); return a };
+/* over the glass: the speakers, and the lit sign */
+{ const p = board(.25, TOP - .1, 1.9, TOP + .6, .2, dark); for (const s of [-1, 1]) for (let i = 0; i < 5; i++) { const a = add(box(.12, .5, .1), black, s * A * .6 + (i - 2) * .26, p.position.y, p.position.z + .1); a.rotation.x = p.rotation.x } }
+add(box(A * 2, 1.35, .6), black, 0, SG, 1.9); const LOGO = new Path2D(window.MARK);
+add(new T.PlaneGeometry(A * 2 - .36, 1.02), new T.MeshBasicMaterial({ color: LIME, fog: false }), 0, SG, 2.21);
+const bulbs = []; for (const y of [-1, 1]) for (let i = 0, n = tall ? 16 : 24; i < n; i++) { const a = add(box(.13, .1, .1), new T.MeshBasicMaterial({ fog: false }), (i - (n - 1) / 2) * (A * 2 - .3) / n, SG + y * .59, 2.24); a.castShadow = false; a.userData.i = y > 0 ? i : n * 2 - 1 - i; bulbs.push(a) }
+/* under the glass: the control board, a stick, buttons, and the front with its coin slots */
+const DK = [.3, LOW + .05, 3, LOW - .95], on = (x, v) => { const g = new T.Group; g.position.set(x, DK[1] + (DK[3] - DK[1]) * v + .1, DK[0] + (DK[2] - DK[0]) * v); g.rotation.x = Math.atan2(DK[1] - DK[3], DK[2] - DK[0]); S.add(g); return g }; board(...DK, .22, dark);
+add(box(A * 2, .4, .34), hot, 0, LOW - 1.06, 3.1); add(box(A * 2, 6, .3), body, 0, LOW - 4.2, 2.85);
+const k = tall ? .85 : 1, px = A - (tall ? .95 : 1.35); const base = on(-px, .5), stick = new T.Group, caps = []; add(rod(.42 * k, .1), black, 0, .06, 0, base); base.add(stick); add(rod(.09, .95 * k), mat('#aab6a6'), 0, .5 * k, 0, stick); add(new T.SphereGeometry(.31 * k, 16, 12), lit('#ff5a36', '#5c1606'), 0, 1.05 * k, 0, stick);
+for (const [x, v, c, e] of [[-.42, .32, '#ff5a36', '#5c1606'], [.36, .3, '#eef2dc', '#3c4038'], [-.36, .74, LIME, '#4d6300'], [.44, .72, '#ffd83c', '#5a4200']]) { const g = on(px + x * k, v); add(rod(.3 * k, .1), black, 0, .05, 0, g); const a = add(rod(.23 * k, .2), lit(c, e), 0, .13, 0, g); a.userData = { dim: new T.Color(e), bright: new T.Color(c) }; caps.push(a) }
+const slots = []; add(box(1.7, 1.35, .1), dark, 0, LOW - 2.05, 3.02); for (const s of [-1, 1]) { slots.push(add(box(.42, .62, .08), lit('#8fb800', '#6d8d00'), s * .4, LOW - 1.98, 3.09)); add(box(.08, .34, .06), black, s * .4, LOW - 1.98, 3.14) }
+/* the two sides, with a lit edge */
+{ const side = [[-1.5, SG + .75], [2.55, SG + .75], [2.55, SG - .8], [1.05, TOP - .45], [1.05, LOW + .5], [3.55, LOW - .7], [3.4, LOW - 9], [-1.5, LOW - 9]].map(p => new T.Vector2(...p)); for (const s of [-1, 1]) { const g = new T.ExtrudeGeometry(new T.Shape(side), { depth: .32, bevelEnabled: false }); g.rotateY(-Math.PI / 2); add(g, body, s > 0 ? A + .32 : -A); for (let i = 0; i < 6; i++) { const a = side[i], b = side[i + 1], e = add(box(.42, a.distanceTo(b) + .2, .2), hot, s * (A + .16), (a.y + b.y) / 2, (a.x + b.x) / 2); e.rotation.x = Math.atan2(b.x - a.x, b.y - a.y) } } }
+
+/* the loadout: a pack, a sword in the ground, a shield, a lantern and two potions. The stump is a seat: whoever sits on it is a picture of its own, put there by the page */
+const kit = (x, z, r, s, f) => { const g = new T.Group; g.position.set(x, FLOOR, z); g.rotation.y = r; g.scale.setScalar(s); S.add(g); f(g) }, steel = mat('#c3d0c4'), wood = mat('#8a5a34'), gold = lit('#ffc53d', '#5a3c00');
+const fire = lamp('#ffb43c', 0, tall ? 1.4 : 4.9, FLOOR + 1.4, tall ? 7 : 6, 7), gem = lit(LIME, '#5c7800'), wick = lit('#ffd977', '#ffb020');
+kit(tall ? -2.9 : -7.35, tall ? 4.6 : 3.4, .42, tall ? .8 : .92, g => { const c = mat('#b0502c'), d = mat('#7a3220'); add(box(1.9, 2.1, 1.05), c, 0, 1.05, 0, g); add(rod(.95, 1.06, 20), c, 0, 2.1, 0, g).rotation.x = Math.PI / 2; add(box(2, .62, 1.16), d, 0, 1.86, 0, g); add(box(1.3, .85, .34), d, 0, .72, .62, g); add(box(.3, .34, .1), gold, 0, 1.6, .62, g); add(box(.3, .2, .1), gold, 0, 1.02, .82, g); for (const s of [-1, 1]) add(box(.2, 2, 1.12), d, s * .72, 1.1, 0, g); const roll = add(rod(.36, 2.3, 14), mat('#c9d6a8'), 0, 3.2, -.1, g); roll.rotation.z = Math.PI / 2; for (const s of [-1, 1]) add(rod(.4, .16, 14), d, s * .6, 3.2, -.1, g).rotation.z = Math.PI / 2 });
+if (!tall) kit(9.3, 2.6, -.2, .95, g => { g.rotation.z = -.14; add(box(.4, 3.1, .12), steel, 0, 1.4, 0, g); add(box(.12, 3, .16), mat('#eef6ea'), 0, 1.45, 0, g); add(box(1.5, .28, .32), gold, 0, 3, 0, g); add(rod(.13, .95, 10), mat('#5c3a22'), 0, 3.55, 0, g); add(new T.SphereGeometry(.24, 12, 10), gem, 0, 4.1, 0, g) });
+if (!tall) kit(-9.15, 2.5, .25, .9, g => { g.rotation.x = -.16; const s = (w, h) => { const p = new T.Shape; p.moveTo(-w, h); p.lineTo(w, h); p.lineTo(w, h * .1); p.quadraticCurveTo(w * .9, -h * .7, 0, -h); p.quadraticCurveTo(-w * .9, -h * .7, -w, h * .1); return p }, e = (w, h, d, m, z) => add(new T.ExtrudeGeometry(s(w, h), { depth: d, bevelEnabled: false }), m, 0, 1.75, z, g); e(1.3, 1.65, .24, gold, 0); e(1.1, 1.44, .1, mat('#1c4d40'), .22); for (const s of [-1, 1]) { const a = add(new T.CapsuleGeometry(.17, .72, 4, 10), hot, s * .3, 1.85 - s * .12, .36, g); a.rotation.z = -1.05; a.scale.z = .4 } });
+kit(tall ? 3 : 7.15, tall ? 4.7 : 3.7, -.1, tall ? .72 : .78, g => { add(rod(1.15, 1.1, 14, 1.3), wood, 0, .55, 0, g); add(rod(1.02, .06, 14), mat('#c99a5c'), 0, 1.12, 0, g) });
+kit(tall ? 1.4 : 4.9, tall ? 5.9 : 4.7, .5, tall ? .62 : .74, g => { const iron = mat('#8b7a3c'); add(box(1, .16, 1), iron, 0, .3, 0, g); add(box(.62, .9, .62), wick, 0, .8, 0, g); for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(box(.13, .95, .13), iron, x * .42, .82, z * .42, g); add(rod(.12, .34, 4, .72), iron, 0, 1.45, 0, g).rotation.y = Math.PI / 4; add(new T.TorusGeometry(.26, .07, 6, 14), iron, 0, 1.75, 0, g) });
+const bubbles = [], potion = (x, z, s, c, e) => kit(x, z, 0, s, g => { add(new T.SphereGeometry(.42, 14, 10), lit(c, e), 0, .55, 0, g); add(rod(.13, .4, 8), mat('#dfe6d6'), 0, 1.05, 0, g); add(rod(.17, .15, 8), wood, 0, 1.3, 0, g); for (let i = 0; i < 3; i++) { const a = add(new T.SphereGeometry(.09, 6, 4), new T.MeshBasicMaterial({ color: c, fog: false, transparent: true }), 0, 0, 0, g); a.castShadow = false; a.userData.i = i / 3; bubbles.push(a) } });
+potion(tall ? -1.45 : -5.75, tall ? 5.9 : 4.7, tall ? .7 : .8, '#7fd0ff', '#0c4a70'); if (!tall) potion(-6.45, 5.2, .66, '#ff4b3e', '#6d0f08');
+
+const flies = [...Array(tall ? 9 : 18)].map((_, i) => { const a = add(new T.SphereGeometry(.05, 6, 4), new T.MeshBasicMaterial({ color: '#e6ff7a', fog: false, transparent: true })); a.castShadow = a.receiveShadow = false; a.userData = { x: rnd(A + .8, tall ? A + 1 : 9.6) * (i % 2 ? 1 : -1), y: rnd(FLOOR + 1.5, 5), z: rnd(3, 5), a: rnd(.2, .5), b: rnd(.15, .4), p: rnd(0, 6.28) }; return a });
+const o = new T.Object3D, TAU = Math.PI * 2;
+window.DRAW = (t, state) => {
+  for (const [m, i, p, r, s, by, at] of sway) { o.position.copy(p); o.rotation.copy(r); o.rotation.z += Math.sin(t * TAU + at) * by; o.rotation.x += Math.sin(t * TAU + at * 1.7 + 1) * by * .6; o.scale.copy(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.instanceMatrix.needsUpdate = true }
+  for (const a of flies) { const u = a.userData; a.position.set(u.x + Math.sin(t * TAU + u.p) * u.a, u.y + Math.sin(t * TAU * 2 + u.p) * u.b * .5, u.z); a.material.opacity = Math.max(0, Math.sin(t * TAU + u.p * 2.3)) }
+  /* the lights: bulbs run round the sign, the buttons call one after another, the coin slots breathe */
+  for (const a of bulbs) a.material.color.set((a.userData.i + Math.floor(t * 24)) % 4 < 2 ? '#fbffe0' : '#4d6300');
+  const call = state == 'lit' ? 9 : state == 'off' || state !== undefined ? -1 : Math.floor(t * 12); caps.forEach((a, i) => { const down = state === i, up = call == 9 || call % 6 == i; a.position.y = down ? .06 : .13; a.material.emissive.copy(up || down ? a.userData.bright : a.userData.dim).multiplyScalar(up || down ? .75 : 1) });
+  const [sx, sz] = { l: [0, .5], r: [0, -.5], u: [-.5, 0], d: [.5, 0] }[state] || [0, 0]; stick.rotation.set(sx, 0, sz);
+  for (const a of slots) a.material.emissive.set('#6d8d00').multiplyScalar(.75 + Math.sin(t * TAU * 2) * .45);
+  gem.emissive.set('#5c7800').multiplyScalar(1 + Math.sin(t * TAU * 2 + 2) * .8);
+  for (const a of bubbles) { const k = (a.userData.i + t * 2) % 1; a.position.set(Math.sin(k * 9 + a.userData.i * 5) * .12, 1.4 + k * 1.5, 0); a.material.opacity = k < .8 ? 1 : 0 }
+  fire.intensity = 26 + Math.sin(t * TAU * 3) * 5 + Math.sin(t * TAU * 5 + 1) * 5;
+  R.render(S, cam); const x = flat2d; x.drawImage(R.domElement, 0, 0); mark(x); return x.canvas.toDataURL();
+};
+/* the logo on the sign, in whole dots of one colour */
+const flat2d = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true }), spot = (x, y, z) => { const v = new T.Vector3(x, y, z).project(cam); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H] };
+const mark = x => { const [, y0] = spot(0, SG + .5, 2.22), [cx, y1] = spot(0, SG - .5, 2.22), h = (y1 - y0) * .8, k = h / 99, c = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d'); c.setTransform(k, 0, 0, k, Math.round(cx) - (28 + 485 / 2) * k, Math.round((y0 + y1) / 2 - h / 2) - 27 * k); c.fill(LOGO); const d = c.getImageData(0, 0, W, H), a = d.data; for (let i = 3; i < a.length; i += 4) a[i] = a[i] > 110 ? 255 : 0; for (let i = 0; i < a.length; i += 4) { a[i] = 11; a[i + 1] = 12; a[i + 2] = 13 } c.setTransform(1, 0, 0, 1, 0, 0); c.putImageData(d, 0, 0); x.drawImage(c.canvas, 0, 0) };
+/* the stick alone, white on black, in a state (n is straight): the page draws it in front of the game */
+window.STICK = k => { DRAW(0, k == 'n' ? 'off' : k); const hide = []; S.traverse(o => { if (!o.isMesh || !o.visible) return; let p = o; while (p && p != stick) p = p.parent; if (!p) { o.visible = false; hide.push(o) } }); const bg = S.background, fog = S.fog; S.background = new T.Color('#000'); S.fog = null; S.overrideMaterial = new T.MeshBasicMaterial({ color: '#fff' }); R.render(S, cam); const url = R.domElement.toDataURL(); S.overrideMaterial = null; for (const o of hide) o.visible = true; S.background = bg; S.fog = fog; return url };
+DRAW(0); const at = (x, y) => { const v = new T.Vector3(x, y, .3).project(cam); return [(v.x + 1) * 50, (1 - v.y) * 50] }, [l, t] = at(-SW, SY + SH), [r, b] = at(SW, SY - SH); window.GLASS = { glass: [l, t, r - l, b - t].map(v => +v.toFixed(2)), board: spot(0, (DK[1] + DK[3]) / 2, (DK[0] + DK[2]) / 2).map(Math.round), seat: spot(tall ? 3 : 7.15, FLOOR + 1.12 * (tall ? .72 : .78), tall ? 4.7 : 3.7).map(Math.round) }; window.READY = 1;
