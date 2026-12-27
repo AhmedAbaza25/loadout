@@ -1,0 +1,149 @@
+# Builds Loadout's Windows installer from this repository, on GitHub's own machine.
+# A tag such as v0.4.0 also makes a draft release. When SignPath is connected (the variable SIGNPATH_ORGANIZATION_ID
+# and the secret SIGNPATH_API_TOKEN), a tag is signed too: first the app, then the installer that carries it.
+name: Windows installer
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['app/**', 'prototype/**', '.github/workflows/windows.yml', '.signpath/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      SIGN: ${{ github.ref_type == 'tag' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      signed: ${{ env.SIGN }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Read the version
+        id: version
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          $v = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:TAG -and $env:TAG -ne "v$v") { throw "The tag is $env:TAG and the app is $v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - run: npm ci
+      - run: npm run ui
+      - name: Test
+        working-directory: app/src-tauri
+        run: cargo test --locked
+      - name: Build
+        run: npm run build -- --bundles nsis -- --locked
+
+      - name: Take the app
+        run: |
+          New-Item -ItemType Directory -Force ../out/app, ../out/installer | Out-Null
+          Copy-Item src-tauri/target/release/loadout.exe ../out/app/loadout.exe
+      - name: Upload the app to be signed
+        id: app
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-unsigned
+          path: out/app/loadout.exe
+      - name: Sign the app
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: loadout
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: out/app
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      # Tauri writes a mark into the app while it packs it, which would break a signature. So the installer is packed
+      # here from the script Tauri made, around the app exactly as it was signed.
+      - name: Pack the installer
+        run: |
+          $release = Resolve-Path src-tauri/target/release
+          Copy-Item ../out/app/loadout.exe $release/loadout.exe -Force
+          $script = Join-Path $release 'nsis/x64/installer.nsi'
+          & "$env:LOCALAPPDATA/tauri/NSIS/makensis.exe" /INPUTCHARSET UTF8 /V2 $script
+          if ($LASTEXITCODE) { throw 'The installer was not packed' }
+          Move-Item (Join-Path $release 'nsis/x64/nsis-output.exe') ../out/installer/Loadout-setup.exe -Force
+      - name: Upload the installer
+        id: installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-unsigned
+          path: out/installer/Loadout-setup.exe
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: loadout
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: out/installer
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Check the files
+        run: |
+          foreach ($f in '../out/app/loadout.exe', '../out/installer/Loadout-setup.exe') {
+            $i = (Get-Item $f).VersionInfo; $s = Get-AuthenticodeSignature $f
+            "$f | $($i.ProductName) $($i.ProductVersion) | $($s.Status) | $((Get-FileHash $f).Hash.ToLower())"
+            if ($i.ProductName -ne 'Loadout' -or $i.ProductVersion.Trim() -ne '${{ steps.version.outputs.version }}') { throw "$f has the wrong name or version" }
+            if ($env:SIGN -eq 'true' -and $s.Status -ne 'Valid') { throw "$f is not signed" }
+          }
+          $to = Join-Path $env:RUNNER_TEMP 'Loadout'
+          Start-Process (Resolve-Path ../out/installer/Loadout-setup.exe) -ArgumentList '/S', "/D=$to" -Wait
+          $a = (Get-FileHash (Join-Path $to 'loadout.exe')).Hash; $b = (Get-FileHash ../out/app/loadout.exe).Hash
+          if ($a -ne $b) { throw 'The installed app is not the app that was built' }
+          'The installer puts exactly this app on the PC'
+      - name: Upload the finished installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Loadout-setup
+          path: out/installer/Loadout-setup.exe
+
+  draft:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Loadout-setup
+      - name: Make a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          sha256sum Loadout-setup.exe > Loadout-setup.exe.sha256
+          gh release create "v$VERSION" Loadout-setup.exe Loadout-setup.exe.sha256 --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Loadout $VERSION" --generate-notes
