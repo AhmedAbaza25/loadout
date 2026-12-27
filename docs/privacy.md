@@ -1,0 +1,22 @@
+# Privacy
+
+Loadout has no account, no server of its own and no analytics. Your library, hours, notes and ratings are kept on your PC, and we never receive them.
+
+## What it sends
+To show covers, prices, achievements and guides, Loadout asks stores and public sites about games. As with any website, they see your IP address and what was asked for: the name or number of a game, and for prices your country.
+
+- **Games, covers, prices, guides:** Steam, Epic, GOG, Xbox and Microsoft, CheapShark, IsThereAnyDeal (only with your own key), Wikidata, Wikipedia, PCGamingWiki, Arqade (Stack Exchange).
+- **Updates, the list of save places and pictures of old games:** GitHub. Settings, Updates turns updates off.
+- **Currency:** open.er-api.com, for the rate of the day.
+
+[How Loadout is built](app.md#pages-it-reads) lists the addresses.
+
+## When you sign in to a store
+You sign in on the store's own page, and Loadout never sees your password. It then asks that store for your games, hours and achievements. What keeps you signed in is stored in Windows Credential Manager. Turning the launcher off in Settings signs you out.
+
+One thing is changed online: your Steam wishlist, when you change it in Loadout. A switch on the Wishlist page turns that off.
+
+## What stays on your PC
+Loadout reads the launchers' files, the folders you add, saves, and which programs are running, to find games and count play time. None of that is sent, apart from the names of games as above. A report from Settings, Your data is a file that you read and send yourself.
+
+Each site has its own privacy policy, which covers what it does with a request.

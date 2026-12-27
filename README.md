@@ -68,6 +68,9 @@ After that Loadout updates itself. Settings, Updates turns that off.
 
 [How Loadout is built](docs/app.md) goes through every part and where each fact comes from. Change a screen in `prototype/`, never in `app/dist`, which is made again on every build.
 
+## Code signing policy
+The installer is not signed yet. [The code signing policy](docs/code-signing.md) says who can approve a version and how it is built, and [the privacy page](docs/privacy.md) says what Loadout sends and where.
+
 ## License and credits
 The code is under the [GNU Affero General Public License, version 3](LICENSE): use it, change it, and share your changes under the same license, also when you run a changed version as an online service. The name Loadout and its logo are not part of that license: call your own version something else.
 
