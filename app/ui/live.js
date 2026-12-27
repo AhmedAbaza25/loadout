@@ -543,23 +543,22 @@ const HOST = (() => {
     } catch {}
     return l;
   }
-  /* the best known games of a year: Wikipedia's list of that year, by how many languages have a page for each */
+  /* the best known games of every year come with the app (ui/years.js, made by year-games.py, and only loaded on that page). Asking Wikipedia when a year
+     was opened took up to nine requests in a row, and Wikimedia refused them, so the cards often never came */
   const bestBy = new Map;
+  let years = null;
   function best(y, retry) {
-    if (retry) bestBy.delete(y); if (bestBy.has(y)) return bestBy.get(y); bestBy.set(y, null);
-    bestOf(y).then(l => bestBy.set(y, l), () => bestBy.set(y, 0)).then(() => app.cur == 'fill' && app.render(1)); return null;
-  }
-  async function bestOf(y) {
-    const all = new Map; let more = '';
-    for (let i = 0; i < 6; i++) {
-      const r = await ask('https://en.wikipedia.org/w/api.php?format=json&action=query&generator=categorymembers&gcmtype=page&gcmlimit=500&prop=langlinkscount&gcmtitle=' + encodeURIComponent(`Category:${y} video games`) + more);
-      for (const p of Object.values(r.query?.pages || {})) if (p.langlinkscount) all.set(p.title, p.langlinkscount);
-      if (!r.continue) break; more = '&' + new URLSearchParams(r.continue);
-    }
-    const top = [...all].filter(([t]) => !/^(List of|\d{4} in )|\((series|franchise|video game series)\)$/i.test(t)).sort((a, b) => b[1] - a[1]).slice(0, 48).map(x => x[0]); if (!top.length) return [];
-    const l = await wdGames('sites=enwiki&titles=' + encodeURIComponent(top.join('|'))), at = new Map(top.map((t, i) => [t, i]));
-    await assets(l.map(g => g.id)).catch(() => {}); /* Wikipedia files a game under every year it came out somewhere. It is shown in its first one only */
-    return l.filter(g => at.has(g.page) && !(g.year && g.year < y)).sort((a, b) => at.get(a.page) - at.get(b.page)).map(g => ({ ...g, year: y }));
+    if (retry) { years = null; bestBy.clear() }
+    if (bestBy.has(y)) return bestBy.get(y);
+    bestBy.set(y, null);
+    years ??= new Promise((ok, no) => { if (window.YEARS) return ok(window.YEARS); const s = document.createElement('script'); s.src = 'years.js'; s.onload = () => ok(window.YEARS); s.onerror = no; document.body.append(s) });
+    years.then(all => {
+      const l = (all[y] || []).map(([t, app, pic, dev, tags, page, meta, q]) => ({ id: app ? 's' + app : 'w' + q, ...(app ? { app } : {}), t, year: y, dev, tags, meta, page: page || t, ...(pic ? { pic: 'https://upload.wikimedia.org/' + pic } : {}) }));
+      bestBy.set(y, l); if (app.cur == 'fill') app.render(1);
+      /* Steam's own cover stands in for a game that has no picture of its own */
+      const bare = l.filter(g => !g.pic && g.app); if (bare.length) assets(bare.map(g => g.id)).then(() => app.cur == 'fill' && app.render(1), () => {});
+    }, () => { years = null; bestBy.set(y, 0); if (app.cur == 'fill') app.render(1) });
+    return bestBy.get(y);
   }
   async function lookup(q) {
     /* the wider list may be slow, and its answer is kept for the next time when it comes too late */
@@ -1530,8 +1529,8 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
       /* what the owner would get, and only while it is not there yet */
       const need = k => a.S.conn[k] && sign.can(k) && !sign.on(k) && !sign.busy(k) && !sign.reading(k) && !a.busy[k];
       const row = k => { const l = a.S.link[k] || {}, on = a.S.conn[k], [how, t] = a.busy[k] ? ['dim', 'Reading'] : on ? said(k) : ['dim', 'Off. Turn it on to bring its games.'];
-        const acts = !a.busy[k] && on ? `${sign.busy(k) || sign.reading(k) ? '<i class="spin" role="status" aria-label="Working"></i>' : need(k) ? `<button class="btn${k == 'steam' ? ' hot' : ''}" data-a="${k == 'steam' ? 'steamin' : 'storein'}" data-id="${k}" aria-label="Sign in to ${a.SRC[k]}">${sign.fail(k) ? 'Try again' : signed(k)?.late || k == 'steam' && a.S.told.steamLate ? 'Sign in again' : 'Sign in'}</button>` : ''}<button class="btn sq flat lcr" data-a="relink" data-id="${k}" aria-label="Read ${a.SRC[k]} again" title="${home[k] ? `Found in ${esc(home[k])}. ` : ''}Read again${l.at ? `. Last read ${esc(a.agoText(l.at))}` : ''}">${ic('scan')}</button>` : '';
-        return `<div class="conn st lcard" data-key="l-${k}"><div class="lct"><span class="mt">${a.mark(k)}</span><h3>${a.SRC[k]}${k == 'steam' && account?.name ? ` <span class="dim">${esc(account.name)}</span>` : ''}${on && sign.can(k) && sign.on(k) ? `<span class="sgd">${ic('check')}Signed in</span>` : ''}</h3>${a.busy[k] ? '<i class="spin" role="status" aria-label="Working"></i>' : a.sw('conn', on, `Bring games from ${a.SRC[k]}`, k)}</div><p class="${how}">${how == 'ok' ? ic('check') : ''}<span>${t}</span></p>${need(k) && !sign.fail(k) ? `<p class="dim">Sign in to add ${a.GAIN[k][0].toLowerCase() + a.GAIN[k].slice(1)}.</p>` : ''}${k == 'xbox' && on && GONE && xbNew(GONE).length ? `<button class="lnk" data-a="saves" data-id="xbox">${a.games(xbNew(GONE).length)} you played, not in your library</button>` : ''}${acts ? `<div class="lca">${acts}</div>` : ''}</div>` };
+        const acts = !a.busy[k] && on ? `${sign.can(k) && sign.on(k) ? `<span class="sgd">${ic('check')}Signed in</span>` : ''}${sign.busy(k) || sign.reading(k) ? '<i class="spin" role="status" aria-label="Working"></i>' : need(k) ? `<button class="btn${k == 'steam' ? ' hot' : ''}" data-a="${k == 'steam' ? 'steamin' : 'storein'}" data-id="${k}" aria-label="Sign in to ${a.SRC[k]}">${sign.fail(k) ? 'Try again' : signed(k)?.late || k == 'steam' && a.S.told.steamLate ? 'Sign in again' : 'Sign in'}</button>` : ''}<button class="btn sq flat lcr" data-a="relink" data-id="${k}" aria-label="Read ${a.SRC[k]} again" title="${home[k] ? `Found in ${esc(home[k])}. ` : ''}Read again${l.at ? `. Last read ${esc(a.agoText(l.at))}` : ''}">${ic('scan')}</button>` : '';
+        return `<div class="conn st lcard" data-key="l-${k}"><div class="lct"><span class="mt">${a.mark(k)}</span><div class="lcn"><h3>${a.SRC[k]}</h3>${k == 'steam' && account?.name ? `<small class="dim" title="${esc(account.name)}">${esc(account.name)}</small>` : ''}</div>${a.busy[k] ? '<i class="spin" role="status" aria-label="Working"></i>' : a.sw('conn', on, `Bring games from ${a.SRC[k]}`, k)}</div><p class="${how}">${how == 'ok' ? ic('check') : ''}<span>${t}</span></p>${need(k) && !sign.fail(k) ? `<p class="dim">Sign in to add ${a.GAIN[k][0].toLowerCase() + a.GAIN[k].slice(1)}.</p>` : ''}${k == 'xbox' && on && GONE && xbNew(GONE).length ? `<button class="lnk" data-a="saves" data-id="xbox">${a.games(xbNew(GONE).length)} you played, not in your library</button>` : ''}${acts ? `<div class="lca">${acts}</div>` : ''}</div>` };
       const step = a.why;
       const seen = a.LAUNCH.filter(k => here.includes(k) || a.S.conn[k] || a.busy[k]), none = a.LAUNCH.filter(k => !seen.includes(k));
       return a.setPage('connections', `${a.localCard()}<section class="lch"><div class="head"><h2>Launchers on this PC</h2>${seen.some(k => a.S.conn[k]) ? '<button class="btn flat" data-a="linkall">Read all again</button>' : ''}</div>${seen.some(need) ? '<p class="sub">Sign in opens the store’s own page in a window here, and it closes when you are in. Loadout never sees your password.</p>' : ''}${seen.length ? `<div class="lcg">${seen.map(row).join('')}</div>` : '<p class="sub">No launcher was found. When you install one, read the drives again from Storage.</p>'}

@@ -2,7 +2,7 @@
   "name": "loadout-app",
   "private": true,
   "license": "AGPL-3.0-only",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "scripts": {
     "ui": "node build-ui.mjs",
     "dev": "node build-ui.mjs && tauri dev",

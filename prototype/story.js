@@ -1,5 +1,5 @@
 /* Your story: what a whole life of games adds up to, on Profile, and a page that fills in the games from before.
-   Load before app.js, which calls STORY once with the parts it shares. In the app, HOST.best(year) reads the best known games of a year from Wikipedia. */
+   Load before app.js, which calls STORY once with the parts it shares. In the app, HOST.best(year) gives the best known games of a year from the list that comes with it. */
 
 const STORY = X => {
 const { key, cat, own, hrsText, cover, have, pageHead, empty, counts, perfect, games, save, render, esc, ic, WHERE, taste, unlocked, ach, withUndo, YEAR, GSTAR } = X;
@@ -53,11 +53,13 @@ const byYear = () => {
    A year whose games are all on other tiles says how many it has instead. An empty year shows no picture: people took one for a game they had added */
 const nameOf = g => g.t.toLowerCase().replace(/\(\d{4}\)/g, '').replace(/[^\p{L}\p{N}]+/gu, '') || g.id;
 const faces = m => {
-  for (const [y, l] of m) m.set(y, l.filter((g, i) => l.findIndex(x => nameOf(x) == nameOf(g)) == i));
-  const at = new Map, give = (y, tried) => m.get(y).some(g => { const k = nameOf(g); if (tried.has(k)) return false; tried.add(k); if (at.has(k) && !give(at.get(k), tried)) return false; at.set(k, y); return true });
+  /* each name is worked out once: comparing every game with every other took a tenth of a second for a big year */
+  const names = new Map, key = g => names.get(g) || names.set(g, nameOf(g)).get(g);
+  for (const [y, l] of m) { const seen = new Set; m.set(y, l.filter(g => !seen.has(key(g)) && seen.add(key(g)))) }
+  const at = new Map, give = (y, tried) => m.get(y).some(g => { const k = key(g); if (tried.has(k)) return false; tried.add(k); if (at.has(k) && !give(at.get(k), tried)) return false; at.set(k, y); return true });
   const years = [...m.keys()].sort((a, b) => m.get(a).length - m.get(b).length || a - b); years.forEach(y => give(y, new Set));
   const used = new Set(at.keys()); m.show = new Map;
-  for (const y of years) { const face = m.get(y).find(g => at.get(nameOf(g)) == y), back = face && m.get(y).find(g => !used.has(nameOf(g))); if (back) used.add(nameOf(back)); m.show.set(y, [face, back]) }
+  for (const y of years) { const face = m.get(y).find(g => at.get(key(g)) == y), back = face && m.get(y).find(g => !used.has(key(g))); if (back) used.add(key(back)); m.show.set(y, [face, back]) }
   return m;
 };
 const tile = (y, m, at) => { const l = m.get(y), [face, back] = m.show.get(y) || []; return `<button class="yr1${l ? '' : ' nil'}" data-a="fillgo" data-id="${y}" data-key="y${y}"${at ? ` aria-pressed="${at == y}"` : ''} aria-label="${y}, ${l ? games(l.length) : 'nothing yet. Fill it in'}"><span class="yrc${l && !face ? ' told' : ''}">${!l ? ic('plus') : face ? `${back ? `<i class="yrb">${cover(back)}</i>` : ''}<i>${cover(face)}</i>${l.length > 1 ? `<b>${l.length}</b>` : ''}` : `<em>${l.length}</em><small>game${l.length == 1 ? '' : 's'}</small>`}</span><span class="yrn">${y}</span></button>` };
@@ -88,7 +90,7 @@ const V = { story() {
  <h2 class="gap">Which year do you remember?</h2>
  <div class="yrg yrs1" role="group" aria-label="Year">${Array.from({ length: NOW - FROM + 1 }, (_, i) => NOW - i).map(k => tile(k, m, y)).join('')}</div>
  <div class="fbar"><div class="fyr"><button class="btn sq" data-a="filly" data-id="${y - 1}" aria-label="${y - 1}"${y > FROM ? '' : ' disabled'}>${ic('back')}</button><h2>${y}</h2><button class="btn sq" data-a="filly" data-id="${y + 1}" aria-label="${y + 1}"${y < NOW ? '' : ' disabled'}>${ic('next')}</button><p class="dim">${m.has(y) ? `${games(m.get(y).length)} so far. Press a cover to add another` : 'Press every game you played. Stars are optional'}</p></div><label class="fld fwh">Played on<select data-fill="at">${Object.entries(WHERE).map(([k, v]) => `<option value="${k}"${k == seen.at ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>
- ${l == null ? `<div class="fgr" aria-busy="true" aria-label="Reading the games of ${y}">${'<div class="fcd sk"><span class="art"></span></div>'.repeat(12)}</div>` : l.length ? `<div class="fgr">${l.map(card).join('')}</div>` : empty(HOST && l === 0 ? 'Wikipedia did not answer' : `No games found for ${y}`, HOST && l === 0 ? 'Check your connection, or add a game by its name.' : 'Try another year, or add a game by its name.', HOST && l === 0 ? `<button class="btn hot" data-a="fillre">Try again</button>` : '')}
+ ${l == null ? `<div class="fgr" aria-busy="true" aria-label="Reading the games of ${y}">${'<div class="fcd sk"><span class="art"></span></div>'.repeat(12)}</div>` : l.length ? `<div class="fgr">${l.map(card).join('')}</div>` : empty(HOST && l === 0 ? 'The list could not be read' : `No games found for ${y}`, HOST && l === 0 ? 'Check your connection, or add a game by its name.' : 'Try another year, or add a game by its name.', HOST && l === 0 ? `<button class="btn hot" data-a="fillre">Try again</button>` : '')}
  <div class="row fnx">${y < NOW ? `<button class="btn" data-a="filly" data-id="${y + 1}">${y + 1}</button>` : ''}${y > FROM ? `<button class="btn" data-a="filly" data-id="${y - 1}">${y - 1}</button>` : ''}</div>${n ? `<section class="hadp"><div class="head"><h2>Added so far</h2>${n > 14 ? `<button class="btn flat" data-a="oldall">Show all ${n}</button>` : ''}</div><div class="hadg">${late.slice(0, 14).map(b => `<button data-go="past-${b.id}" data-key="h${b.id}" aria-label="${esc(b.t)}" title="${esc(b.t)}">${cover(b)}${b.rate ? `<span>${b.rate}${GSTAR}</span>` : ''}</button>`).join('')}</div></section>` : ''}${HOST ? '<p class="dim from1">The best known games of each year, by how many languages Wikipedia has them in.</p>' : '<p class="dim from1">In the app this list comes from Wikipedia. Here it only holds the sample games.</p>'}</div>`;
 } };
 const again = () => { save(); render(1) }, find = id => (list(seen.y) || []).find(x => idOf(x) == id);
