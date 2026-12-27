@@ -1,0 +1,35 @@
+# Puts each version's setup file on this repository's Releases page, beside the code it was built from.
+# The file is the one published in loadout-releases, where installed copies look for updates: same bytes, checked by SHA-256.
+# It runs when the version in tauri.conf.json changes, and does nothing when that release is already here.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: [app/src-tauri/tauri.conf.json, .github/workflows/release.yml]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: https://github.com/AhmedAbaza25/loadout-releases/releases/download
+          FACTS: https://raw.githubusercontent.com/AhmedAbaza25/loadout-releases/main/release.json
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version app/src-tauri/tauri.conf.json)
+          if gh release view "v$version" >/dev/null 2>&1; then echo "v$version is already here"; exit 0; fi
+          mkdir "$RUNNER_TEMP/files"; cd "$RUNNER_TEMP/files"
+          curl -fsSL "$FACTS" -o ../facts.json
+          if [ "$(jq -r .version ../facts.json)" != "$version" ]; then echo "loadout-releases does not have $version yet"; exit 1; fi
+          jq -r '.files | keys[]' ../facts.json | while read -r name; do curl -fsSL "$FROM/v$version/$name" -o "$name"; done
+          jq -r '.files | to_entries[] | "\(.value)  \(.key)"' ../facts.json | sha256sum -c -
+          jq -r '.notes[] | "- " + .' ../facts.json > ../notes.md
+          { echo; echo 'SHA-256:'; echo '```text'; sha256sum *; echo '```'; } >> ../notes.md
+          gh release create "v$version" * --repo "$GITHUB_REPOSITORY" --title "Loadout $version" --notes-file ../notes.md --target "$GITHUB_SHA" --latest

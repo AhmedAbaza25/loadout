@@ -11,7 +11,7 @@
 A change proposed by anyone else is read and approved by a committer before it goes in. An approver accepts each signing request by hand, for each version. Everyone with a role uses two-factor sign-in on GitHub and on SignPath.
 
 ## What is signed
-Only two files, both built from this repository: `loadout.exe`, the app, and `Loadout-setup.exe`, the installer. Both carry the product name Loadout and the version. Nothing made by others is signed.
+Only two files, both built from this repository: `LoadoutLibrary.exe`, the app, and `Loadout-setup.exe`, the installer. Both carry the product name Loadout and the version. Nothing made by others is signed.
 
 ## How a version is made
 1. A tag such as `v0.4.0` starts [the build](../.github/workflows/windows.yml) on a machine of GitHub.

@@ -417,6 +417,8 @@ const HOST = (() => {
   const NOTGAME = /\b(demo|soundtrack|ost|artbook|art book|season pass|playtest|dedicated server|benchmark|beta|test server|creation kit|editor|sdk|dlc|expansion pass|upgrade|bundle|trilogy|collection pack|prologue|trailer|companion)\b/i;
   const begins1 = (t, r) => { const a = flatName(t), b = flatName(r); return a == b || a.startsWith(b + ' ') };
   let groups = new Map, serBusy = 0, serAt = null;
+  /* a series rarely changes, so a name is asked about again only after two weeks. New games in the library ask at once */
+  const AGAIN = 14 * DAY;
   /* Steam only lists what it sells, and dates a game by the day it came to Steam. Wikidata has the first release, the place in the series,
      and every other game of it, on consoles and what no store sells any more. Those are kept apart (`x`), so a new reading of Steam does not lose them */
   const MINOR = ['Q16070115', 'Q65963104', 'Q209163', 'Q1066707', 'Q848991', 'Q61475894'], SMALL = ['Q94', 'Q48493', 'Q1194799', 'Q192944', 'Q631229', 'Q631220', 'Q186437'];
@@ -441,9 +443,12 @@ const HOST = (() => {
     const pick = new Map; for (const k of l) { const n = {}; for (const g of next[k].m) for (const q of part.get(g.id)?.of || []) n[q] = (n[q] || 0) + 1; pick.set(k, Object.entries(n).sort((a, b) => b[1] - a[1])) }
     const qs = [...new Set([...pick.values()].flatMap(a => a.map(x => x[0])))], names = {};
     for (let i = 0; i < qs.length; i += 50) for (const [q, x] of Object.entries((await ask(WD + 'wbgetentities&props=labels&languages=en&languagefallback=1&ids=' + qs.slice(i, i + 50).join('%7C'))).entities)) names[q] = x.labels?.en?.value || '';
-    let n = 0;
+    let n = 0, bad = 0;
     for (const k of l) {
       const o = next[k]; say(`Looking for every ${o.n}`, Math.floor(l.length * .4 + n++ * .6));
+      /* what is done is kept as it goes, so closing the app does not start it over */
+      if (n % 5 == 0) facts.keep('_series', next);
+      try {
       for (const g of o.m) { const x = part.get(g.id); if (x) { if (x.first) g.first = Math.min(x.first, g.first || Infinity); if (x.nth) g.nth = x.nth } }
       const q = pick.get(k).find(([q, c]) => begins1(names[q] || '', o.n) || begins1(o.n, names[q] || '-') || c > 2)?.[0];
       if (q) {
@@ -454,6 +459,8 @@ const HOST = (() => {
         for (const g of o.m) for (const x of o.x) if (x.id == g.id || flatName(x.t) == flatName(g.t)) { g.first = Math.min(x.first, g.first || Infinity); g.nth ||= x.nth || undefined }
       }
       o.w2 = Date.now(); const s = groups.get(k); if (s) for (const g of s.m) { const x = o.m.find(y => y.id == g.id); if (x) { g.first = x.first; g.nth = x.nth } } putSet(k, { ...o, m: s ? s.m.filter(g => o.m.some(y => y.id == g.id)) : o.m.map(({ cost, ...g }) => { if (cost && !INFO[g.id]) INFO[g.id] = cost; return more[g.id] ??= g }) });
+      bad = 0;
+      } catch { if (++bad > 3) break; o.w2 = Date.now() - 59 * DAY }
     }
   }
   /* which name a game is looked up by: its franchise when the title really carries it, or the start of its title */
@@ -475,26 +482,38 @@ const HOST = (() => {
   let serFor = -1, serT = 0;
   const serHow = () => S().games.length + (S().before || []).length;
   const serSoon = () => { if (serFor < 0 || serBusy || serFor == serHow()) return; clearTimeout(serT); serT = setTimeout(() => { if (!live() || serBusy || serFor == serHow()) return; naming ? serSoon() : series().catch(() => {}) }, 2500) };
+  /* the names of the library, each with its games */
+  const byName = () => { const S1 = S(), by = new Map; for (const g of [...S1.games.filter(g => app.counts(g)), ...(S1.before || [])]) { const n = nameOf(g.t, keyOf(g)), k = flatName(n); if (k.length < 3) continue; (by.get(k) || by.set(k, { n, l: [] }).get(k)).l.push(g) } return by };
+  /* what was read before shows at once, from the moment the app opens. Nothing is asked for it */
+  function seriesKept(by = byName()) {
+    const was = kept._series || {}, fresh = new Map;
+    for (const k of by.keys()) if (was[k]?.m?.length) {
+      for (const g of was[k].m) if (g.first && isFinite(g.first)) born.set(g.id, year(g.first));
+      const m = both({ ...was[k], m: was[k].m.map(({ cost, ...g }) => { if (cost && !INFO[g.id]) INFO[g.id] = cost; return more[g.id] ??= g }) });
+      if (m.length > 1) fresh.set(k, { id: k.replace(/ /g, '-'), n: was[k].n, m });
+    }
+    groups = fresh; app.serStale();
+  }
   async function series() {
     if (serBusy) return; serBusy = 1; const had = serHow();
     try {
-      const S1 = S(), all = [...S1.games.filter(g => app.counts(g)), ...(S1.before || [])], by = new Map, was = kept._series || {};
-      for (const g of all) { const n = nameOf(g.t, keyOf(g)), k = flatName(n); if (k.length < 3) continue; (by.get(k) || by.set(k, { n, l: [] }).get(k)).l.push(g) }
-      const fresh = new Map; let asked = 0;
-      /* what an earlier run found shows at once; the names with the most play go first */
-      for (const [k, v] of by) if (was[k]?.m?.length) { const m = both({ ...was[k], m: was[k].m.map(({ cost, ...g }) => { if (cost && !INFO[g.id]) INFO[g.id] = cost; return more[g.id] ??= g }) }); if (m.length > 1) fresh.set(k, { id: k.replace(/ /g, '-'), n: was[k].n, m }) } groups = fresh; app.serStale();
+      const by = byName(), was = kept._series || {}, missed = []; let asked = 0, bad = 0;
+      seriesKept(by);
+      /* the names with the most play go first */
       const order = [...by].sort((a, b) => (was[a[0]]?.at || 0) - (was[b[0]]?.at || 0) || b[1].l.length - a[1].l.length || b[1].l.reduce((n, g) => n + (g.hrs || 0), 0) - a[1].l.reduce((n, g) => n + (g.hrs || 0), 0)), next = {};
       for (const [k] of by) if (was[k]) next[k] = was[k];
-      const due = order.filter(([k]) => !(next[k] && Date.now() - next[k].at < 4 * DAY)).slice(0, 121); let nth = 0;
+      const due = order.filter(([k]) => !(next[k] && Date.now() - next[k].at < AGAIN)).slice(0, 121); let nth = 0;
       for (const [k, v] of due) {
         if (asked++ > 120 || !live()) break;
-        serAt = { n: nth, of: due.length, t: v.n }; if (due.length > 2) job('series', 'Series', `Looking for ${v.n}`, nth, due.length); nth++; app.cur == 'series' && !document.hidden ? app.render(1) : nth % 4 == 1 && lazy();
-        const at = Date.now(); let m; try { m = await oneSet(v.n, v.l) } catch { if (asked > 3) break; continue }
+        serAt = { n: nth, of: due.length, t: v.n }; if (due.length > 2) job('series', 'Series', next[k] ? `Checking ${v.n} for new games` : `Looking for ${v.n}`, nth, due.length); nth++; app.cur == 'series' && !document.hidden ? app.render(1) : nth % 4 == 1 && lazy();
+        const at = Date.now(); let m; try { m = await oneSet(v.n, v.l); bad = 0 } catch { if (++bad > 3) break; missed.push([k, v.n]); continue }
         const old = new Map((next[k]?.m || []).map(g => [g.id, g])); next[k] = { n: v.n, at, w2: m.every(g => old.has(g.id)) ? next[k]?.w2 : 0, x: next[k]?.x, m: m.map(g => ({ ...g, first: old.get(g.id)?.first, nth: old.get(g.id)?.nth, hits: undefined, cost: INFO[g.id]?.slice(0, 15) })) };
         putSet(k, { ...next[k], m });
         if (asked % 10 == 0) facts.keep('_series', next);
         await sleep(Date.now() - at < 150 ? 20 : 900);
       }
+      /* a name that failed while others answered is left until tomorrow, so it is not the first thing asked at every start */
+      if (bad < 3) for (const [k, n] of missed) next[k] = { ...next[k], n: next[k]?.n || n, at: Date.now() - AGAIN + DAY };
       facts.keep('_series', next); await inOrder(next, order.map(x => x[0])).catch(() => {}); facts.keep('_series', next);
     } finally { serBusy = 0; serAt = null; serFor = had; serSoon(); jobEnd('series'); app.serStale(); lazy() }
   }
@@ -1606,6 +1625,7 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
   async function begin() {
     upStart(); widget();
     drives(boot.drives); app.save(); if (boot.playing) started(boot.playing);
+    seriesKept(); lazy();
     run('at_login', { on: null }).then(v => atLogin = v, () => {});
     /* an earlier version called a game in progress when its folder was only opened once, or when it was a setup file */
     if (!S().told.real) { S().told.real = 1; for (const g of S().games) if (/playing|paused/.test(g.stat) && !app.played(g) && (g.last || g.inst == 'setup')) g.stat = 'new'; app.save() }
@@ -1633,7 +1653,7 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
 
   return {
     state: null, accent: null, here, known, pc: null, money, moved: () => moved(), lookup, chosen: g => remember(g), again: (id, p) => again(id, p).catch(e => app.toast(String(e))), watching: () => targets(), rescan: () => reread(connected()).catch(() => {}),
-    itch: () => ITCH, playnite, best, needing, snap: g => g.snap || '', tags: g => { const a = ART[keyOf(g)]?.[6] || ART[g.app0]?.[6]; return a?.t?.length ? a : null }, firstYear: g => { const a = ART[keyOf(g)]?.[6]?.y || ART[g.app0]?.[6]?.y || 0, b = born.get(keyOf(g)) || 0; return a && b ? Math.min(a, b) : a || b }, widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : serFor != serHow() && serHow() > 1 && !groups.size ? { n: 0, of: 0, t: '', wait: 1 } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, sign, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: s => { keep(s); serSoon() }, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
+    itch: () => ITCH, playnite, best, needing, snap: g => g.snap || '', tags: g => { const a = ART[keyOf(g)]?.[6] || ART[g.app0]?.[6]; return a?.t?.length ? a : null }, firstYear: g => { const a = ART[keyOf(g)]?.[6]?.y || ART[g.app0]?.[6]?.y || 0, b = born.get(keyOf(g)) || 0; return a && b ? Math.min(a, b) : a || b }, widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : serFor != serHow() && serHow() > 1 && !groups.size && !kept._series ? { n: 0, of: 0, t: '', wait: 1 } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, sign, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: s => { keep(s); serSoon() }, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
     /* starting over also signs out everywhere, and lets go of what the accounts and the past gave */
     restart(was) {
       if (was?.told?.steamIn) run('steam_forget').catch(() => {}); for (const k of WITH) if (was?.told?.in?.[k]) run('store_forget', { store: k }).catch(() => {});

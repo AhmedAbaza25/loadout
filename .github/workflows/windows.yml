@@ -55,14 +55,14 @@ jobs:
       - name: Take the app
         run: |
           New-Item -ItemType Directory -Force ../out/app, ../out/installer | Out-Null
-          Copy-Item src-tauri/target/release/loadout.exe ../out/app/loadout.exe
+          Copy-Item src-tauri/target/release/LoadoutLibrary.exe ../out/app/LoadoutLibrary.exe
       - name: Upload the app to be signed
         id: app
         if: env.SIGN == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-unsigned
-          path: out/app/loadout.exe
+          path: out/app/LoadoutLibrary.exe
       - name: Sign the app
         if: env.SIGN == 'true'
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
@@ -84,7 +84,7 @@ jobs:
       - name: Pack the installer
         run: |
           $release = Resolve-Path src-tauri/target/release
-          Copy-Item ../out/app/loadout.exe $release/loadout.exe -Force
+          Copy-Item ../out/app/LoadoutLibrary.exe $release/LoadoutLibrary.exe -Force
           $out = Resolve-Path ../out/installer
           $script = Join-Path $release 'nsis/x64/installer.nsi'
           # Tauri fetched NSIS for its own build, in a folder that carries the version in its name
@@ -118,7 +118,7 @@ jobs:
 
       - name: Check the files
         run: |
-          foreach ($f in '../out/app/loadout.exe', '../out/installer/Loadout-setup.exe') {
+          foreach ($f in '../out/app/LoadoutLibrary.exe', '../out/installer/Loadout-setup.exe') {
             $i = (Get-Item $f).VersionInfo; $s = Get-AuthenticodeSignature $f
             "$f | $($i.ProductName) $($i.ProductVersion) | $($s.Status) | $((Get-FileHash $f).Hash.ToLower())"
             if ($i.ProductName -ne 'Loadout' -or $i.ProductVersion.Trim() -ne '${{ steps.version.outputs.version }}') { throw "$f has the wrong name or version" }
@@ -126,7 +126,7 @@ jobs:
           }
           $to = Join-Path $env:RUNNER_TEMP 'Loadout'
           Start-Process (Resolve-Path ../out/installer/Loadout-setup.exe) -ArgumentList '/S', "/D=$to" -Wait
-          $a = (Get-FileHash (Join-Path $to 'loadout.exe')).Hash; $b = (Get-FileHash ../out/app/loadout.exe).Hash
+          $a = (Get-FileHash (Join-Path $to 'LoadoutLibrary.exe')).Hash; $b = (Get-FileHash ../out/app/LoadoutLibrary.exe).Hash
           if ($a -ne $b) { throw 'The installed app is not the app that was built' }
           'The installer puts exactly this app on the PC'
       - name: Upload the finished installer

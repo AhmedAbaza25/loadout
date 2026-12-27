@@ -295,8 +295,8 @@ const SETG={'Your games':{connections:['Launchers and folders','lib','Where your
 /* pages that moved into another one */
 const MOVED={topbar:'layout'};
 /* what the app knows about a newer version of itself. live.js fills it in; the prototype only shows how it looks */
-const up={now:'0.3.16',st:'',v:'',notes:[],at:0,part:0,err:''};
-const NEWS=["Games you played before: the best known games of every year now come with the app, so a year opens at once", "A cover that is still loading shines, so nothing looks empty", "Launchers are easier to read, and the Coming from Playnite window says the one thing to do on this PC", "Pages take less work to draw, so a large library starts smoother. The top card of Discover keeps its round corners"];
+const up={now:'0.3.17',st:'',v:'',notes:[],at:0,part:0,err:''};
+const NEWS=["Series are there the moment the app opens, and only games it has not seen are looked up", "Discord no longer shows Loadout as a different game"];
 let setq='';
 /* every setting by its name and its words, read from the pages themselves so that nothing is missing from the search */
 let setAll=null,setAt=0;
