@@ -2,7 +2,7 @@
 
 <p align="center">Steam, Epic, Xbox, GOG and the games in your own folders, side by side.<br>Loadout counts your hours, keeps your achievements and helps you pick what to play tonight.</p>
 
-<p align="center"><a href="https://github.com/AhmedAbaza25/loadout-releases/raw/main/Loadout-setup.exe"><img src="docs/readme/download.svg" height="56" alt="Download for Windows"></a></p>
+<p align="center"><a href="https://github.com/AhmedAbaza25/loadout-releases/releases/latest/download/Loadout-setup.exe"><img src="docs/readme/download.svg" height="56" alt="Download for Windows"></a></p>
 
 <p align="center"><b><a href="https://loadout-game.vercel.app">See the website</a></b> · <a href="https://github.com/AhmedAbaza25/loadout-releases">What is new</a> · <a href="https://github.com/AhmedAbaza25/loadout/issues">Report a problem</a><br><sub>Free and open source · Windows 10 or 11 · 9 MB</sub></p>
 
