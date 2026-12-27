@@ -342,8 +342,10 @@ mod tests {
     fn sample(name: &str) -> Tmp {
         let t = Tmp::new(name);
         let lib2 = t.0.join("lib2");
+        // Steam writes each backslash of a Windows path twice
+        let steam = |p: &Path| p.display().to_string().replace('\\', "\\\\");
         t.put("config/loginusers.vdf", "\"users\" { \"76561197960265729\" { \"PersonaName\" \"Old\" \"MostRecent\" \"0\" } \"76561197960265730\" { \"PersonaName\" \"Me\" \"MostRecent\" \"1\" } }");
-        t.put("steamapps/libraryfolders.vdf", format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}", t.0.display(), lib2.display()));
+        t.put("steamapps/libraryfolders.vdf", format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}", steam(&t.0), steam(&lib2)));
         t.put("steamapps/appmanifest_620.acf", "\"AppState\" { \"appid\" \"620\" \"name\" \"Portal 2\" \"StateFlags\" \"4\" \"installdir\" \"Portal 2\" \"SizeOnDisk\" \"12000000000\" \"LastPlayed\" \"5\" }");
         t.put("steamapps/appmanifest_228980.acf", "\"AppState\" { \"appid\" \"228980\" \"name\" \"Steamworks Common Redistributables\" \"StateFlags\" \"4\" \"installdir\" \"x\" }");
         t.put("steamapps/appmanifest_10.acf", "\"AppState\" { \"appid\" \"10\" \"name\" \"Half downloaded\" \"StateFlags\" \"1026\" \"installdir\" \"y\" }");

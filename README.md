@@ -51,6 +51,10 @@ npm run dev
 
 You need Node, [Rust](https://rustup.rs) and, on Windows, the Visual Studio C++ build tools. [How Loadout is built](docs/app.md) explains the parts, the tests and what Loadout is made with.
 
+## Code signing policy
+
+The installer is not signed yet. [The code signing policy](docs/code-signing.md) says who can approve a version and how it is built, and [the privacy page](docs/privacy.md) says what Loadout sends and where.
+
 ## License
 
 [AGPL-3.0](LICENSE): use it, change it, and share your changes the same way. The name, the logo and the character in `site/img` are not part of it. Game covers and store names belong to their owners, who did not make or approve Loadout.
