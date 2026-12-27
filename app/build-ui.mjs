@@ -24,7 +24,6 @@ async function build() {
   }
   await writeFile(join(dist, 'fonts.css'), css);
   let html = await readFile(join(proto, 'index.html'), 'utf8');
-  html = swap(html, /<meta name="claude:search"[^>]*>\n/, '');
   html = swap(html, /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com[^>]*>/, '<link rel="stylesheet" href="fonts.css">');
   html = swap(html, /<script>try\{if\(sessionStorage[^]*?<\/script>\n/, '');
   html = swap(html, /<script src="data\.js">[^]*<script src="app\.js"><\/script>/, '<script src="hls.js"></script>\n<script src="scores.js"></script>\n<script src="live.js"></script>');

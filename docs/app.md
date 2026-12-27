@@ -55,3 +55,10 @@ The screens live in `prototype/` once. `HOST` is null in the browser, so the pro
 | Completion | Unlocked share of achievements | Same, or set by hand if nothing can be read |
 
 Stores report achievements, not story progress, so completion means the share of achievements unlocked.
+
+## Made with
+- Save places come from [Ludusavi's manifest](https://github.com/mtkennerly/ludusavi-manifest), made from [PCGamingWiki](https://www.pcgamingwiki.com). The app downloads it.
+- `app/src-tauri/data/old-games.gz` lists names of old games and where [libretro-thumbnails](https://github.com/libretro-thumbnails) keeps their pictures.
+- The installer script started from [Tauri's](https://github.com/tauri-apps/tauri) template. The website's 3D uses [three.js](https://threejs.org).
+- The store icons are from [Simple Icons](https://simpleicons.org). The fonts are Sora, Instrument Sans and Press Start 2P, under the SIL Open Font License.
+- The games in `prototype/` are invented.

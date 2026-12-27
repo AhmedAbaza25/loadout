@@ -1,10 +1,10 @@
-<p align="center"><img src="docs/readme/hero.webp" width="100%" alt="Loadout. All your PC games in one library"></p>
+<p align="center"><a href="https://loadout-landing-ashen.vercel.app"><img src="docs/readme/hero.webp" width="100%" alt="Loadout. All your PC games in one library"></a></p>
 
-<p align="center">Loadout brings together Steam, Epic, Xbox, GOG, Ubisoft Connect, EA and the games in your own folders.<br>It counts your hours, keeps your achievements and helps you pick what to play tonight.</p>
+<p align="center">Steam, Epic, Xbox, GOG and the games in your own folders, side by side.<br>Loadout counts your hours, keeps your achievements and helps you pick what to play tonight.</p>
 
 <p align="center"><a href="https://github.com/AhmedAbaza25/loadout-releases/raw/main/Loadout-setup.exe"><img src="docs/readme/download.svg" height="56" alt="Download for Windows"></a></p>
 
-<p align="center"><sub>Free and open source, AGPL-3.0 · Windows 10 or 11, 64-bit · <a href="https://github.com/AhmedAbaza25/loadout-releases">Latest version and what changed</a></sub></p>
+<p align="center"><b><a href="https://loadout-landing-ashen.vercel.app">See the website</a></b> · <a href="https://github.com/AhmedAbaza25/loadout-releases">What is new</a> · <a href="https://github.com/AhmedAbaza25/loadout/issues">Report a problem</a><br><sub>Free and open source · Windows 10 or 11 · 9 MB</sub></p>
 
 <p align="center">
 <img src="docs/readme/lib.webp" width="49%" alt="Every launcher, one library: covers from all your launchers side by side">
@@ -15,19 +15,22 @@
 <img src="docs/readme/desk.webp" width="49%" alt="Your games on the desktop: a widget with a row of covers and the time of the open game">
 </p>
 
-## And also
+## Why you can trust it
 
-- **Local games count too.** Point Loadout at a folder. It finds the games and setup files in it, by name, and reads your hours and achievements from the save files when they are there.
-- **Games you no longer have.** Old accounts, consoles and discs keep their place in the library, with your rating.
-- **Prices in your own currency**, side by side from every store, with the lowest one there has been.
-- **itch.io in Discover:** what is new and popular there, and what is on sale.
-- **Copies of your saves**, made when a game closes, and put back only when you ask.
-- **Get unstuck.** Answers and guides for the game you are in, with the spoilers covered.
+- **Your library stays on your PC.** There is no Loadout account, no server of ours and no analytics.
+- **It never sees your passwords.** You sign in on the store's own page. What keeps you signed in is stored in Windows Credential Manager.
+- **It leaves your games alone.** Launcher files and saves are only read. A save is written back only when you restore a copy yourself.
+- **Every update is checked.** Loadout installs an update only when its signature is ours, and never while a game runs.
+- **All the code is here.** [This page](docs/app.md#pages-it-reads) lists every site it asks for covers, prices and guides.
 
-## What each launcher gives
+> [!NOTE]
+> Loadout is in beta and its installer is not signed yet, so Windows may say that it does not know the publisher. The [download page](https://github.com/AhmedAbaza25/loadout-releases) has the SHA-256 of the file, so you can check that yours is the same.
+
+## What it reads from each launcher
 
 | | Installed games | Games you own | Past hours | Achievements |
 |:--|:-:|:-:|:-:|:-:|
+| **Your own folders** | ✓ | setup files | from saves | from saves |
 | **Steam** | ✓ | sign in | ✓ | ✓ |
 | **Epic Games** | ✓ | ✓ | ✓ | sign in |
 | **GOG** | ✓ | ✓ | ✓ | sign in |
@@ -36,45 +39,20 @@
 | **Xbox** | ✓ | – | sign in | sign in |
 | **Battle.net, Rockstar, Riot, itch.io** | ✓ | – | – | – |
 
-"Sign in" means one sign-in on the store's own page. Loadout never sees your password. Loadout counts your hours from the day you install it, for every launcher.
+From the day you install it, Loadout counts your hours itself, for every game. Moving from Playnite? It brings your library with you.
 
-## Your PC, your data
+## Build it yourself
 
-Your library stays on your PC. Loadout has no account and no server of its own. It asks the stores and a few public sites about your games by name, and [this page](docs/app.md#pages-it-reads) lists them. The one thing it changes online is your Steam wishlist, when you change it in Loadout, and you can turn that off.
+```
+cd app
+npm install
+npm run dev
+```
 
-## Install
+You need Node, [Rust](https://rustup.rs) and, on Windows, the Visual Studio C++ build tools. [How Loadout is built](docs/app.md) explains the parts, the tests and what Loadout is made with.
 
-1. Download the file and open it.
-2. Press **Install**. If Loadout is already on the PC the button says **Update**, and your library, ratings and settings stay.
+## License
 
-After that Loadout updates itself. Settings, Updates turns that off.
+[AGPL-3.0](LICENSE): use it, change it, and share your changes the same way. The name, the logo and the character in `site/img` are not part of it. Game covers and store names belong to their owners, who did not make or approve Loadout.
 
-> [!NOTE]
-> The installer is not signed yet, so Windows may say that it does not know the publisher. The [page of the latest version](https://github.com/AhmedAbaza25/loadout-releases) gives the SHA-256 of the file, to compare with `Get-FileHash .\Loadout-setup.exe`.
-
-## Work on it
-| Folder | What is in it |
-|---|---|
-| `app/` | The app: Rust and Tauri 2, and the script that joins the screens to it |
-| `prototype/` | The screens. They also run alone in a browser, with invented games |
-| `site/` | The website |
-| `stone-prompts/renderer/` | The shaders that draw the stones and the ranks |
-| `brand/assets/` | The logo |
-
-**The screens:** `cd prototype && python3 -m http.server`, then open the address it prints. There is no build step.
-
-**The app:** `cd app && npm install && npm run dev`. It needs Node, [Rust](https://rustup.rs) and, on Windows, the Visual Studio C++ build tools.
-
-**Tests:** `cd app && npm run ui && cd src-tauri && cargo test`.
-
-[How Loadout is built](docs/app.md) goes through every part and where each fact comes from. Change a screen in `prototype/`, never in `app/dist`, which is made again on every build.
-
-## License and credits
-The code is under the [GNU Affero General Public License, version 3](LICENSE): use it, change it, and share your changes under the same license, also when you run a changed version as an online service. The name Loadout and its logo are not part of that license: call your own version something else. The character beside the arcade in `site/img` is its author's own and is not part of it either.
-
-- Save places come from [Ludusavi's manifest](https://github.com/mtkennerly/ludusavi-manifest), made from [PCGamingWiki](https://www.pcgamingwiki.com). The app downloads it, and it is not in this repository.
-- `app/src-tauri/data/old-games.gz` lists names of old games and where [libretro-thumbnails](https://github.com/libretro-thumbnails) keeps their pictures. The pictures are not in this repository.
-- The installer script started from [Tauri's](https://github.com/tauri-apps/tauri) template.
-- The store icons are from [Simple Icons](https://simpleicons.org). The stores' names and marks belong to their owners, and Loadout is not made or approved by any of them.
-- The fonts are Sora and Instrument Sans, under the SIL Open Font License.
-- The games in `prototype/` are invented. The covers in the pictures on this page belong to the games' publishers, and Loadout is not made or approved by them. They are not under the license above.
+<p align="center"><sub>Made by <a href="https://www.abazyat.com/">Abaza</a></sub></p>
