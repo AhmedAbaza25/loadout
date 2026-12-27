@@ -44,7 +44,14 @@ function rows() {
   const h = plan.l.filter(does.time), hrs = Math.round(h.reduce((a, r) => a + Math.max(0, r.h - (had(r)?.hrs || 0)), 0)), ses = h.reduce((a, r) => a + r.sessions.length, 0), names = [...new Set(plan.l.filter(does.cols).flatMap(r => r.groups))];
   return [['pc', 'file', 'Games on this PC', n => `${games(n)} Loadout did not have`], ['old', 'clock', 'Games you played before', n => `${games(n)} that you no longer have here`], ['time', 'hist', 'Time played', n => `${games(n)}${hrs ? `, ${hrs.toLocaleString('en-US')} hours more` : ''}${ses ? `, with the dates of ${ses.toLocaleString('en-US')} session${ses == 1 ? '' : 's'}` : ''}`], ['ach', 'cup', 'Achievements', n => `What you unlocked in ${games(n)}`], ['said', 'star4', 'Ratings, status and notes', n => games(n)], ['cols', 'grid', 'Collections', () => names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '')]].map(r => [...r, count(r[0])]).filter(r => r[4]);
 }
-const D = { playnite: () => {
+/* what to do, before anything is read: people looked for a file to export or upload, and there is none */
+const step = (n, h, p) => `<div class="hop"><span class="med">${n}</span><div><strong>${h}</strong><small class="wrap1">${p}</small></div></div>`;
+const D = { pnhow: () => `<h2>Coming from Playnite?</h2><p class="dim">There is no file to export or upload. Loadout reads Playnite's own folder on this PC.</p>
+ <div class="pnl">${step(1, 'Close Playnite', 'Also from its icon beside the clock. It holds its files while it is open.')}${step(2, 'Press Read Playnite', 'Loadout looks in the usual place, %AppData%\\Playnite. If yours is portable or somewhere else, choose its folder: the one with “library” inside.')}${step(3, 'Choose what comes in', 'You see it by kind first. Nothing is added before you press Bring them in, and you can undo it.')}</div>
+ <p class="dim sm2">It brings games, hours, ratings, status, notes and collections. Session dates need the GameActivity add-on in Playnite, and achievements need SuccessStory.</p>
+ <p class="dim sm2">Playnite is not changed. Only the names of games that no launcher gave are looked up on Steam, for their covers.</p>
+ <div class="row" style="justify-content:flex-end"><button type="button" class="btn flat" data-a="close">Cancel</button><button type="button" class="btn" data-a="pnpick">Choose its folder</button><button type="button" class="btn hot" data-a="pnread">Read Playnite</button></div>`,
+playnite: () => {
   const l = rows(), k = plan.skip, left = [k.hidden && `${games(k.hidden)} hidden in Playnite`, k.idle && `${games(k.idle)} hardly played and not on this PC`].filter(Boolean).join(', and '), n = l.filter(r => on(r[0])).length;
   if (!l.length) return empty('Nothing new in Playnite', `Loadout read ${games(plan.all)}, and it already has everything about them.`, '<button type="button" class="btn hot" data-a="close">Done</button>');
   return `<h2>Bring this from Playnite?</h2><p class="dim">Loadout read ${games(plan.all)}. Playnite itself is not changed.</p>
@@ -85,8 +92,10 @@ function bring() {
   return n;
 }
 const A = {
-  async playnite() {
-    if (dlg.open) dlg.close(); const at = await X.playnite.find(); if (at) return start(at); A.pnpick();
+  playnite() { if (dlg.open) dlg.close(); open('pnhow') },
+  async pnread() {
+    dlg.close(); const at = await X.playnite.find(); if (at) return start(at);
+    toast('Playnite is not in the usual place. Choose its folder'); A.pnpick();
   },
   async pnpick() { if (dlg.open) dlg.close(); const at = await X.playnite.pick(); if (at) start(at) },
   pnsw(d) { off.has(d.id) ? off.delete(d.id) : off.add(d.id); open('playnite') },

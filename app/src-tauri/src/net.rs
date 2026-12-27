@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-const HOSTS: [&str; 15] = [
+const HOSTS: [&str; 16] = [
     "store.steampowered.com",
     "api.steampowered.com",
     "steamcommunity.com",
@@ -23,6 +23,7 @@ const HOSTS: [&str; 15] = [
     "en.wikipedia.org",
     "www.cheapshark.com",
     "api.stackexchange.com",
+    "itch.io",
 ];
 
 const KEEP: u64 = 45 * 86_400;
@@ -59,6 +60,9 @@ pub fn agent() -> ureq::Agent {
 pub fn direct() -> ureq::Agent {
     builder().timeout(Duration::from_secs(25)).redirects(0).build()
 }
+
+/// One for every page, so that the next request to a site uses a connection that is already open.
+static PAGES: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| builder().timeout(Duration::from_secs(25)).redirects(0).max_idle_connections_per_host(6).build());
 
 /// Steam refuses a PC that asks too much, first a page and then its whole store, also in the owner's sign-in window.
 /// Asking again keeps that going, so nothing is asked until the wait is over. Each refusal in a row waits longer.
@@ -107,8 +111,17 @@ fn is_refusal(host: &str, status: u16) -> bool {
     match host {
         "store.steampowered.com" => status == 403 || status == 429,
         "api.steampowered.com" | "steamcommunity.com" => status == 429,
+        // it checks for robots, and asking again does not help
+        "itch.io" => status == 403 || status == 429,
         _ => false,
     }
+}
+
+/// Why itch.io did not answer, for the report: it is the one source that may turn a program away.
+static ITCH: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn itch_wrong() -> Option<String> {
+    ITCH.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Follows a page that moved, but only to another source on the list.
@@ -123,6 +136,9 @@ fn fetch(cache: &Path, agent: &ureq::Agent, url: &str) -> Result<String, String>
         let r = agent.get(&at).call().map_err(|e| {
             if matches!(&e, ureq::Error::Status(n, _) if is_refusal(&on, *n)) {
                 refused(cache, &on);
+            }
+            if on == "itch.io" {
+                *ITCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
             }
             e.to_string()
         })?;
@@ -160,8 +176,7 @@ pub fn get(cache: &Path, url: &str, max_age: u64) -> Result<Page, String> {
             return Ok(old.unwrap());
         }
     }
-    let agent = direct();
-    match fetch(cache, &agent, url) {
+    match fetch(cache, &PAGES, url) {
         Ok(body) => {
             let _ = std::fs::create_dir_all(cache);
             let _ = std::fs::write(&file, &body);

@@ -20,6 +20,7 @@
 - **Local games count too.** Point Loadout at a folder. It finds the games and setup files in it, by name, and reads your hours and achievements from the save files when they are there.
 - **Games you no longer have.** Old accounts, consoles and discs keep their place in the library, with your rating.
 - **Prices in your own currency**, side by side from every store, with the lowest one there has been.
+- **itch.io in Discover:** what is new and popular there, and what is on sale.
 - **Copies of your saves**, made when a game closes, and put back only when you ask.
 - **Get unstuck.** Answers and guides for the game you are in, with the spoilers covered.
 
@@ -69,7 +70,7 @@ After that Loadout updates itself. Settings, Updates turns that off.
 [How Loadout is built](docs/app.md) goes through every part and where each fact comes from. Change a screen in `prototype/`, never in `app/dist`, which is made again on every build.
 
 ## License and credits
-The code is under the [GNU Affero General Public License, version 3](LICENSE): use it, change it, and share your changes under the same license, also when you run a changed version as an online service. The name Loadout and its logo are not part of that license: call your own version something else.
+The code is under the [GNU Affero General Public License, version 3](LICENSE): use it, change it, and share your changes under the same license, also when you run a changed version as an online service. The name Loadout and its logo are not part of that license: call your own version something else. The character beside the arcade in `site/img` is its author's own and is not part of it either.
 
 - Save places come from [Ludusavi's manifest](https://github.com/mtkennerly/ludusavi-manifest), made from [PCGamingWiki](https://www.pcgamingwiki.com). The app downloads it, and it is not in this repository.
 - `app/src-tauri/data/old-games.gz` lists names of old games and where [libretro-thumbnails](https://github.com/libretro-thumbnails) keeps their pictures. The pictures are not in this repository.

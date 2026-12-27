@@ -1,0 +1,2 @@
+export{AdditiveBlending,BufferAttribute,CanvasTexture,Color,DirectionalLight,Euler,ExtrudeGeometry,Group,Mesh,MeshBasicMaterial,MeshPhysicalMaterial,MeshStandardMaterial,NeutralToneMapping,Path,PerspectiveCamera,PlaneGeometry,PMREMGenerator,Scene,Shape,ShapeGeometry,SRGBColorSpace,TextureLoader,Vector2,Vector3,WebGLRenderer}from'three';
+export{mergeGeometries,toCreasedNormals}from'three/examples/jsm/utils/BufferGeometryUtils.js';
