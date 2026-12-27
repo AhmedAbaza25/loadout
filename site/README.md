@@ -29,7 +29,7 @@ One page, no build step. Open it through a server: `cd site && python3 -m http.s
 - `gem.js`, `widget-view.js`, `widget.css`: copies from `prototype/`, so the stones and the widget are the app's own. Copy them again after a change there.
 - `img/`: pictures of the app. The covers in them, and in `img/covers/`, belong to the games' publishers and are not under this repository's license. If one asks for a cover to come out, take that game out of the samples and take the pictures again.
 - `fonts/`: Sora, Instrument Sans and Press Start 2P (SIL Open Font License).
-- The download goes to the `loadout-releases` repository. The version number is read from its `latest.json`.
+- The download goes to the newest release of the `loadout` repository. The version number is read from `latest.json` in `loadout-releases`, where installed copies look for updates.
 
 ## New pictures after the app changes
 With the real covers (only in the private repository, because the public prototype has invented games):
