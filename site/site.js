@@ -151,4 +151,8 @@ rock.addEventListener('click', () => {
 });
 $('#picks').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { show(b.dataset.k); $(`#picks [data-k="${b.dataset.k}"]`).focus() } });
 show(now);
+/* the chest beside "Your library stays on your PC": it plays once when it comes into view, and again when pressed */
+{ const box = $('#chest'), LAST = 44, at = f => { box.style.backgroundPosition = `${f % 9 / 8 * 100}% ${Math.floor(f / 9) / 4 * 100}%` }; let raf = 0;
+if (still.matches) box.disabled = true; else { const play = () => { cancelAnimationFrame(raf); let t0 = 0; const step = t => { t0 ||= t; const f = Math.min(LAST, Math.floor((t - t0) / 68)); at(f); if (f < LAST) raf = requestAnimationFrame(step) }; raf = requestAnimationFrame(step) };
+at(0); box.addEventListener('click', play); const io = new IntersectionObserver(a => { if (a[0].isIntersecting) { io.disconnect(); play() } }, { threshold: .75 }); io.observe(box) } }
 }

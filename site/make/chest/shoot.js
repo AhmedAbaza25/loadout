@@ -1,0 +1,8 @@
+// Takes img/chest.webp, all the pictures of the chest in one sheet: node site/make/chest/shoot.js <folder of the three package>. Needs Playwright and Pillow
+const { chromium } = require('playwright'), { execFileSync } = require('child_process'), http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
+const three = path.resolve(process.argv[2] || 'node_modules/three'), out = path.join(path.resolve(process.argv[3] || path.join(__dirname, '../../img')), 'chest.webp');
+const s = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]), f = u.startsWith('/three/') ? path.join(three, u.slice(7)) : path.join(__dirname, u); fs.readFile(f, (e, b) => { r.writeHead(e ? 404 : 200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : 'text/html' }); r.end(b) }) }).listen(8141, async () => {
+  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  try { const p = await b.newPage(); p.on('pageerror', e => console.log(e.message)); p.on('console', m => m.type() == 'error' && console.log(m.text())); await p.goto('http://localhost:8141/page.html'); await p.waitForFunction(() => window.READY, null, { timeout: 60000 });
+    const t = fs.mkdtempSync(path.join(os.tmpdir(), 'chest-')), all = await p.evaluate(() => Array.from({ length: N }, (_, i) => DRAW(i))); all.forEach((d, i) => fs.writeFileSync(path.join(t, `${String(i).padStart(2, 0)}.png`), Buffer.from(d.split(',')[1], 'base64'))); execFileSync('python3', [path.join(__dirname, 'pixel.py'), t, out], { stdio: 'inherit' }) }
+  finally { await b.close(); s.close() } });

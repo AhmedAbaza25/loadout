@@ -13,6 +13,7 @@ One page, no build step. Open it through a server: `cd site && python3 -m http.s
 - `img/desk.webp`: the night desk behind the widget, a loop of 24 pictures (`img/desk.png` is one of them, for reduced motion). `desk-few` is the same with only the keyboard and the mouse, for a phone. `make/desk` models it in 3D, draws it at 480 by 270 and turns it into pixel art: `node site/make/desk/shoot.js <folder of the three package>`.
 - `img/wall.webp`: the wallpaper on the monitor, the two halves of the logo from `hero.js`: `node site/make/wall.js`.
 - The edge between two sections is `.cut` in `style.css`, and `site.js` slides it while the page scrolls.
+- `img/chest.webp`: the chest beside "Your library stays on your PC". Four cartridges drop in, it closes, and the lock lights up: 45 pictures in one sheet, 9 in a line, that `site.js` steps through once when it comes into view and again when pressed. With reduced motion it is only the last one. `node site/make/chest/shoot.js <folder of the three package>` takes it.
 - `arcade.js`: the arcade machine of the last section can be played. The stick and the four buttons are cut from the same 3D scene (`img/arcade-parts.png`); after a new `make/arcade/shoot.js`, put the numbers it prints in style.css, beside `--sx`.
 - `img/abaza.png`: Abaza's plush, sitting beside the arcade and linking to their portfolio. It is their own character, and not under the license of this code.
 - `img/halves.svg`: the logo's halves behind the pages of the app, the pattern of the year's card. It is used in this one section only.
@@ -22,7 +23,7 @@ One page, no build step. Open it through a server: `cd site && python3 -m http.s
 - `#folders`: a folder that Loadout reads. The rows are in `index.html`, and `site.js` runs the light down them when they come into view and on the button. The numbers are the sample library's.
 - The download buttons follow the visitor: a phone sends the page to the PC, a Mac copies its link, and Linux says that its version is coming (`OS` in `site.js`). Change that one when there is a Linux version.
 - `#slim` is the header with the download in it. It comes when somebody scrolls up.
-- Where pixels belong: icons, the item bar, the loader's number, the name tag of the first screen, the desk and the arcade. Headings and text stay in Sora and Instrument Sans.
+- Where pixels belong: icons, the item bar, the loader's number, the name tag of the first screen, the desk, the chest and the arcade. Headings and text stay in Sora and Instrument Sans.
 - `gem.js`, `widget-view.js`, `widget.css`: copies from `prototype/`, so the stones and the widget are the app's own. Copy them again after a change there.
 - `img/`: pictures of the app. The covers in them, and in `img/covers/`, belong to the games' publishers and are not under this repository's license. If one asks for a cover to come out, take that game out of the samples and take the pictures again.
 - `fonts/`: Sora, Instrument Sans and Press Start 2P (SIL Open Font License).
