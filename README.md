@@ -17,7 +17,7 @@
 
 ## Why you can trust it
 
-- **Your library stays on your PC.** There is no Loadout account, no server of ours and no analytics.
+- **Your library stays on your PC.** There is no Loadout account, no server of ours, and no analytics in the app.
 - **It never sees your passwords.** You sign in on the store's own page. What keeps you signed in is stored in Windows Credential Manager.
 - **It leaves your games alone.** Launcher files and saves are only read. A save is written back only when you restore a copy yourself.
 - **Every update is checked.** Loadout installs an update only when its signature is ours, and never while a game runs.

@@ -1,6 +1,6 @@
 # Privacy
 
-Loadout has no account, no server of its own and no analytics. Your library, hours, notes and ratings are kept on your PC, and we never receive them.
+The Loadout app has no account, no server of its own and no analytics. Your library, hours, notes and ratings are kept on your PC, and we never receive them.
 
 ## What it sends
 To show covers, prices, achievements and guides, Loadout asks stores and public sites about games. As with any website, they see your IP address and what was asked for: the name or number of a game, and for prices your country.
@@ -19,4 +19,8 @@ One thing is changed online: your Steam wishlist, when you change it in Loadout.
 ## What stays on your PC
 Loadout reads the launchers' files, the folders you add, saves, and which programs are running, to find games and count play time. None of that is sent, apart from the names of games as above. A report from Settings, Your data is a file that you read and send yourself.
 
-Each site has its own privacy policy, which covers what it does with a request.
+## The website
+The website, [loadout-game.vercel.app](https://loadout-game.vercel.app), counts visits and presses on its Download button with Vercel Web Analytics. It uses no cookies. For each visit or press Vercel keeps the time, the page, the site the visitor came from, an approximate place (country, region and city), and the device, system and browser. It does not tie them to a person or an IP address. [Vercel's page](https://vercel.com/docs/analytics/privacy-policy) says more.
+
+## Other sites
+Each site that Loadout asks has its own privacy policy, which covers what it does with a request.
