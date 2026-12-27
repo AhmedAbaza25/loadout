@@ -4,7 +4,7 @@
    With reduced motion img/wave.webp stands in, which is this same scene as a picture (make/wave.js). */
 const $ = s => document.querySelector(s), test = window.HERO_TEST, hero = $('.hero'), say = $('.say'), wave = $('.wave'), tag = $('.tag'), play = $('.play'), calm = matchMedia('(prefers-reduced-motion:reduce)');
 /* the games, in the order they stand in the wave, and what the sample library says about each: its name, where it is from, hours */
-const FACTS = { eldenring: ['Elden Ring', 'Steam', 112], cyberpunk: ['Cyberpunk 2077', 'GOG', 57], stardew: ['Stardew Valley', 'Steam', 64], factorio: ['Factorio', 'Local folder', 38], celeste: ['Celeste', 'Epic Games', 12], homm3: ['Heroes III', 'Local folder', 19], forza5: ['Forza Horizon 5', 'Xbox', 36], rdr2: ['Red Dead Redemption 2', 'Steam', 48], seaofthieves: ['Sea of Thieves', 'Xbox', 14], terraria: ['Terraria', 'Local folder', 29], witcher3: ['The Witcher 3', 'GOG', 0], halo: ['Halo Infinite', 'Xbox', 11], ftl: ['FTL', 'Local folder', 0] };
+const FACTS = { eldenring: ['Elden Ring', 'Steam', 112], cyberpunk: ['Cyberpunk 2077', 'GOG', 57], silksong: ['Hollow Knight: Silksong', 'Steam', 41], minecraft: ['Minecraft', 'Xbox', 73], hades2: ['Hades II', 'Steam', 26], takestwo: ['It Takes Two', 'EA app', 13], sekiro: ['Sekiro', 'Steam', 34], stardew: ['Stardew Valley', 'Steam', 64], phantomblade: ['Phantom Blade Zero', 'Steam', 14], celeste: ['Celeste', 'Epic Games', 12], witcher3: ['The Witcher 3', 'GOG', 0], rdr2: ['Red Dead Redemption 2', 'Steam', 48], factorio: ['Factorio', 'Local folder', 38], tlou: ['The Last of Us Part I', 'Epic Games', 16] };
 const GAMES = Object.keys(FACTS), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), mix = (a, b, t) => a + (b - a) * t;
 
 /* ---- the wave ---- */
