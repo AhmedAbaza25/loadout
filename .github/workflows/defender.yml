@@ -1,0 +1,48 @@
+# Asks Microsoft Defender about the installer that people download now, and about a fresh build from this code.
+name: Defender check
+on:
+  push:
+    branches: [defender-check]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Turn Defender on with its cloud
+        run: |
+          Set-Service WinDefend -StartupType Automatic -ErrorAction SilentlyContinue
+          Start-Service WinDefend -ErrorAction SilentlyContinue
+          Get-MpPreference | Select-Object -ExpandProperty ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
+          Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples -CloudBlockLevel High -DisableBlockAtFirstSeen $false -DisableRealtimeMonitoring $false -DisableIOAVProtection $false -DisableArchiveScanning $false
+          Update-MpSignature -ErrorAction Continue
+          Get-MpComputerStatus | Format-List AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, IoavProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+          & "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" -ValidateMapsConnection
+          exit 0
+      - name: Scan the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory C:/scan/now, C:/scan/built | Out-Null
+          Invoke-WebRequest https://github.com/AhmedAbaza25/loadout-releases/releases/latest/download/Loadout-setup.exe -OutFile C:/scan/now/Loadout-setup.exe
+          Get-FileHash C:/scan/now/* -ErrorAction Continue | Format-List Path, Hash
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/windows.yml/runs?status=success&per_page=1" -q '.workflow_runs[0].id'
+          gh run download $run -R $env:GITHUB_REPOSITORY -n Loadout-setup -D C:/scan/built
+          Get-FileHash C:/scan/built/* -ErrorAction Continue | Format-List Path, Hash
+          7z x -y -oC:/scan/now/inside C:/scan/now/Loadout-setup.exe | Select-Object -Last 3
+          foreach ($d in 'now', 'built') {
+            "=== $d"
+            & "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" -Scan -ScanType 3 -File "C:\scan\$d" -DisableRemediation
+            "exit $LASTEXITCODE"
+          }
+          '=== what Defender found'
+          Get-MpThreatDetection | Format-List ThreatID, Resources, InitialDetectionTime
+          Get-MpThreat | Format-List ThreatName, SeverityID, Resources
+          Get-ChildItem C:/scan -Recurse -File | Where-Object Extension -in '.exe', '.dll' | Format-Table FullName, Length
+          exit 0
