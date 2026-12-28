@@ -1,4 +1,4 @@
-# Makes the Microsoft Store package, installs it with a throwaway certificate and checks that Loadout opens in it.
+# Makes the Microsoft Store package, installs it with a throwaway certificate and checks that Requeue opens in it.
 name: Microsoft Store package
 on:
   push:
@@ -51,7 +51,7 @@ jobs:
         run: cargo test --locked
       - name: Make the package
         run: ./store/pack.ps1 -Exe src-tauri/target/release/LoadoutLibrary.exe -Out ../out/Requeue.msix
-      - name: Install and open Loadout
+      - name: Install and open Requeue
         run: |
           Copy-Item ../out/Requeue.msix "$env:RUNNER_TEMP/test.msix"
           & $env:SIGNTOOL sign /fd SHA256 /sha1 $env:THUMB "$env:RUNNER_TEMP/test.msix"
@@ -68,7 +68,7 @@ jobs:
           $t = "$env:RUNNER_TEMP/screen.jpg"; $b.Save($t, [Drawing.Imaging.ImageFormat]::Jpeg)
           'PICTURE'; [Convert]::ToBase64String([IO.File]::ReadAllBytes($t)) -split '(.{1000})' | Where-Object { $_ }; 'END OF PICTURE'
           $run = Get-Process LoadoutLibrary -ErrorAction SilentlyContinue
-          if (-not $run) { Get-Content "$env:TEMP/Loadout error.txt" -ErrorAction SilentlyContinue; throw 'Loadout is not running' }
+          if (-not $run) { Get-Content "$env:TEMP/* error.txt" -ErrorAction SilentlyContinue; throw 'Requeue is not running' }
           $run | Format-List Id, Path, MainWindowTitle
           if ($run[0].Path -notlike '*WindowsApps*') { throw 'This is not the packaged app' }
           "Pages of the window: $(@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
@@ -86,10 +86,13 @@ jobs:
           if (Test-Path "$env:RUNNER_TEMP/wack.xml") { ([xml](Get-Content "$env:RUNNER_TEMP/wack.xml")).SelectNodes('//TEST') | ForEach-Object { "$($_.RESULT.InnerText) | $($_.NAME) | optional: $($_.OPTIONAL)"; if ($_.RESULT.InnerText -ne 'PASS') { $_.MESSAGES.MESSAGE.TEXT } } }
           exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Requeue for the Microsoft Store
+          path: out/Requeue.msix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: store-test
           path: |
-            out/Requeue.msix
             ${{ runner.temp }}/screen.png
             ${{ runner.temp }}/wack.xml
