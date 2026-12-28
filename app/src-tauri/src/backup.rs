@@ -185,6 +185,9 @@ pub fn restore(places: &Places, base: Option<&Path>, name: &str, to: &Path, fold
             plan.push((from, if r.file { at.clone() } else { at.join(rel) }, t));
         }
     }
+    if plan.iter().any(|(_, to, _)| crate::packaged::hidden(to)) {
+        return Err(format!("Windows does not let a Microsoft Store app put new files where this game keeps its saves. Nothing was changed. Start the game once so that it makes its files, or copy them yourself from {}", dir.display()));
+    }
     let n = plan.len() as u32;
     for (from, to, t) in plan {
         copy(&from, &to, t)?;

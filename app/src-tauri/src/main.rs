@@ -16,6 +16,7 @@ mod hours;
 mod marks;
 mod net;
 mod old;
+mod packaged;
 mod pc;
 mod playnite;
 mod reader;
@@ -139,6 +140,8 @@ struct Boot {
     /// every screen that is connected: width, height and refresh rate, the main one first
     screens: Vec<[u32; 3]>,
     version: &'static str,
+    /// it came from the Microsoft Store, which brings the updates
+    store: bool,
     tags: &'static [(u64, &'static str)],
     playing: Option<watch::Play>,
 }
@@ -160,6 +163,7 @@ fn boot(app: AppHandle, core: State<Core>) -> Res<Boot> {
         // a screen that stands on its side is still played on in the wide way
         screens: all.iter().map(|m| [m.size().width.max(m.size().height), m.size().width.min(m.size().height), pc::hertz(m.name().map(|n| n.as_str()))]).collect(),
         version: env!("CARGO_PKG_VERSION"),
+        store: packaged::on(),
         tags: &steam::TAGS,
         playing: core.playing.lock().unwrap().clone(),
     })
@@ -594,8 +598,12 @@ fn notify(app: AppHandle, title: String, body: String) -> Res<()> {
     app.notification().builder().title(title).body(body).show().map_err(say)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn at_login(app: AppHandle, on: Option<bool>) -> Res<bool> {
+    #[cfg(windows)]
+    if packaged::on() {
+        return packaged::at_login(on);
+    }
     use tauri_plugin_autostart::ManagerExt;
     let a = app.autolaunch();
     match on {
@@ -735,7 +743,7 @@ fn main() {
     if tauri::webview_version().is_err() {
         return no_webview();
     }
-    let hidden = args.iter().any(|a| a == "--hidden");
+    let hidden = args.iter().any(|a| a == "--hidden") || packaged::by_login();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_dialog::init())

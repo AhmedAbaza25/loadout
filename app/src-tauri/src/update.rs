@@ -59,6 +59,9 @@ impl Release {
 
 /// The newest version, when it is newer than this one.
 pub fn look() -> Result<Option<Release>, String> {
+    if crate::packaged::on() {
+        return Ok(None);
+    }
     let r = http().get(FEED).call().map_err(|e| match e {
         ureq::Error::Status(404, _) => "none".to_string(),
         e => e.to_string(),
@@ -88,6 +91,9 @@ fn dir(data: &Path) -> PathBuf {
 
 /// The update that an earlier look brought, if it is still newer than what runs now.
 pub fn ready(data: &Path) -> Option<Ready> {
+    if crate::packaged::on() {
+        return None;
+    }
     let d = dir(data);
     let r: Ready = serde_json::from_str(&std::fs::read_to_string(d.join("ready.json")).ok()?).ok()?;
     if newer(&r.version, env!("CARGO_PKG_VERSION")) && d.join(&r.file).is_file() {

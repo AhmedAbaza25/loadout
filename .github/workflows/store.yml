@@ -1,0 +1,94 @@
+# Makes the Microsoft Store package, installs it with a throwaway certificate and checks that Loadout opens in it.
+name: Microsoft Store package
+on:
+  push:
+    branches: [store-package]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Ready to install test packages
+        run: |
+          $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Loadout Test' -CertStoreLocation Cert:/CurrentUser/My
+          Export-Certificate -Cert "Cert:/CurrentUser/My/$($c.Thumbprint)" -FilePath "$env:RUNNER_TEMP/test.cer" | Out-Null
+          Import-Certificate "$env:RUNNER_TEMP/test.cer" -CertStoreLocation Cert:/LocalMachine/TrustedPeople | Out-Null
+          $tool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          "THUMB=$($c.Thumbprint)" >> $env:GITHUB_ENV
+          "SIGNTOOL=$($tool.FullName)" >> $env:GITHUB_ENV
+      - name: Where a packaged program's files go
+        run: |
+          rustc -O store/probe/probe.rs -o $env:RUNNER_TEMP/probe.exe
+          ./store/pack.ps1 -Exe $env:RUNNER_TEMP/probe.exe -Out $env:RUNNER_TEMP/probe.msix -Name Loadout.Probe
+          & $env:SIGNTOOL sign /fd SHA256 /sha1 $env:THUMB "$env:RUNNER_TEMP/probe.msix"
+          Add-AppxPackage "$env:RUNNER_TEMP/probe.msix"
+          $dirs = 'AppData/Roaming', 'AppData/Local', 'AppData/LocalLow', 'Documents' | ForEach-Object { "$env:USERPROFILE/$_/ProbeGame" }
+          $dirs | ForEach-Object { New-Item -ItemType Directory -Force $_ | Out-Null; Set-Content "$_/old.txt" 'as it was' }
+          $p = Get-AppxPackage Loadout.Probe
+          Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Loadout"
+          Start-Sleep 20
+          foreach ($d in $dirs) { "$d : old=$(Get-Content "$d/old.txt") | $((Get-ChildItem $d).Name -join ', ')" }
+          '--- private'
+          Get-ChildItem "$env:LOCALAPPDATA/Packages/$($p.PackageFamilyName)" -Recurse -File | Where-Object FullName -match ProbeGame | ForEach-Object FullName
+      - run: npm ci
+      - run: npm run build -- --no-bundle -- --locked
+      - name: Test
+        working-directory: app/src-tauri
+        run: cargo test --locked
+      - name: Make the package
+        run: ./store/pack.ps1 -Exe src-tauri/target/release/LoadoutLibrary.exe -Out ../out/Loadout.msix
+      - name: Install and open Loadout
+        run: |
+          Copy-Item ../out/Loadout.msix "$env:RUNNER_TEMP/test.msix"
+          & $env:SIGNTOOL sign /fd SHA256 /sha1 $env:THUMB "$env:RUNNER_TEMP/test.msix"
+          if ($LASTEXITCODE) { throw 'The test package was not signed' }
+          Add-AppxPackage "$env:RUNNER_TEMP/test.msix"
+          $p = Get-AppxPackage Loadout.Test
+          $p | Format-List Name, Version, PackageFamilyName, InstallLocation
+          Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Loadout"
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = [Drawing.Bitmap]::new($s.Width, $s.Height)
+          [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$env:RUNNER_TEMP/screen.png")
+          $t = "$env:RUNNER_TEMP/screen.jpg"; $b.Save($t, [Drawing.Imaging.ImageFormat]::Jpeg)
+          'PICTURE'; [Convert]::ToBase64String([IO.File]::ReadAllBytes($t)) -split '(.{1000})' | Where-Object { $_ }; 'END OF PICTURE'
+          $run = Get-Process LoadoutLibrary -ErrorAction SilentlyContinue
+          if (-not $run) { Get-Content "$env:TEMP/Loadout error.txt" -ErrorAction SilentlyContinue; throw 'Loadout is not running' }
+          $run | Format-List Id, Path, MainWindowTitle
+          if ($run[0].Path -notlike '*WindowsApps*') { throw 'This is not the packaged app' }
+          "Pages of the window: $(@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
+          '--- where its files went'
+          Get-ChildItem "$env:LOCALAPPDATA/Packages/$($p.PackageFamilyName)/LocalCache" -Recurse -Depth 3 | Select-Object -First 20 -ExpandProperty FullName
+          "In the real AppData: $(Test-Path "$env:APPDATA/app.loadout.library")"
+      - name: Windows App Certification Kit
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          $kit = "${env:ProgramFiles(x86)}/Windows Kits/10/App Certification Kit/appcert.exe"
+          if (-not (Test-Path $kit)) { 'The kit is not on this machine'; exit 0 }
+          & $kit reset | Out-Null
+          & $kit test -appxpackagepath "$env:RUNNER_TEMP/test.msix" -reportoutputpath "$env:RUNNER_TEMP/wack.xml" | Select-Object -Last 15
+          if (Test-Path "$env:RUNNER_TEMP/wack.xml") { ([xml](Get-Content "$env:RUNNER_TEMP/wack.xml")).SelectNodes('//TEST') | ForEach-Object { "$($_.RESULT.InnerText) | $($_.NAME)" } }
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: store-test
+          path: |
+            out/Loadout.msix
+            ${{ runner.temp }}/screen.png
+            ${{ runner.temp }}/wack.xml

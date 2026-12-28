@@ -1494,7 +1494,8 @@ const HOST = (() => {
   let away = 0;
   function upTick() { if (document.hidden && !app.playing && app.up.st == 'ready' && S().ui.upd == 'auto') { away ||= Date.now(); if (Date.now() - away > 6e5) run('update_now', { quiet: true }).catch(() => {}) } else away = 0 }
   async function upStart() {
-    app.up.now = version; const r = await run('update_ready', { auto: S().ui.upd == 'auto' }).catch(() => null);
+    app.up.now = version; app.up.store = boot.store; if (boot.store) { if (S().told.now && S().told.now != version) app.toast(`Loadout is now ${version}`); S().told.now = version; return app.save() }
+    const r = await run('update_ready', { auto: S().ui.upd == 'auto' }).catch(() => null);
     if (r) upSay({ st: 'ready', v: r.version, notes: r.notes });
     if (S().told.now && S().told.now != version) app.toast(`Loadout is now ${version}`); S().told.now = version; app.save();
     setTimeout(upLook, 45e3); setInterval(upLook, 6 * HOUR * 1000); setInterval(upTick, 6e4);
