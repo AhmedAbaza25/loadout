@@ -24,7 +24,7 @@ jobs:
           node-version: 24
       - name: Ready to install test packages
         run: |
-          $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Loadout Test' -CertStoreLocation Cert:/CurrentUser/My
+          $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=6F6E2928-835E-44E1-8606-FEDB9F3FB8C4' -CertStoreLocation Cert:/CurrentUser/My
           Export-Certificate -Cert "Cert:/CurrentUser/My/$($c.Thumbprint)" -FilePath "$env:RUNNER_TEMP/test.cer" | Out-Null
           Import-Certificate "$env:RUNNER_TEMP/test.cer" -CertStoreLocation Cert:/LocalMachine/TrustedPeople | Out-Null
           $tool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
@@ -33,13 +33,13 @@ jobs:
       - name: Where a packaged program's files go
         run: |
           rustc -O store/probe/probe.rs -o $env:RUNNER_TEMP/probe.exe
-          ./store/pack.ps1 -Exe $env:RUNNER_TEMP/probe.exe -Out $env:RUNNER_TEMP/probe.msix -Name Loadout.Probe
+          ./store/pack.ps1 -Exe $env:RUNNER_TEMP/probe.exe -Out $env:RUNNER_TEMP/probe.msix -Name Requeue.Probe
           & $env:SIGNTOOL sign /fd SHA256 /sha1 $env:THUMB "$env:RUNNER_TEMP/probe.msix"
           Add-AppxPackage "$env:RUNNER_TEMP/probe.msix"
           $dirs = 'AppData/Roaming', 'AppData/Local', 'AppData/LocalLow', 'Documents' | ForEach-Object { "$env:USERPROFILE/$_/ProbeGame" }
           $dirs | ForEach-Object { New-Item -ItemType Directory -Force $_ | Out-Null; Set-Content "$_/old.txt" 'as it was' }
-          $p = Get-AppxPackage Loadout.Probe
-          Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Loadout"
+          $p = Get-AppxPackage Requeue.Probe
+          Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Requeue"
           Start-Sleep 20
           foreach ($d in $dirs) { "$d : old=$(Get-Content "$d/old.txt") | $((Get-ChildItem $d).Name -join ', ')" }
           '--- private'
@@ -50,16 +50,17 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test --locked
       - name: Make the package
-        run: ./store/pack.ps1 -Exe src-tauri/target/release/LoadoutLibrary.exe -Out ../out/Loadout.msix
+        run: ./store/pack.ps1 -Exe src-tauri/target/release/LoadoutLibrary.exe -Out ../out/Requeue.msix
       - name: Install and open Loadout
         run: |
-          Copy-Item ../out/Loadout.msix "$env:RUNNER_TEMP/test.msix"
+          Copy-Item ../out/Requeue.msix "$env:RUNNER_TEMP/test.msix"
           & $env:SIGNTOOL sign /fd SHA256 /sha1 $env:THUMB "$env:RUNNER_TEMP/test.msix"
           if ($LASTEXITCODE) { throw 'The test package was not signed' }
           Add-AppxPackage "$env:RUNNER_TEMP/test.msix"
-          $p = Get-AppxPackage Loadout.Test
+          $p = Get-AppxPackage Abazyat.Requeue
+          if ($p.PackageFamilyName -ne 'Abazyat.Requeue_njfv0zcrhjsmc') { throw 'This is not the identity the Store gave' }
           $p | Format-List Name, Version, PackageFamilyName, InstallLocation
-          Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Loadout"
+          Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Requeue"
           Start-Sleep 25
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = [Drawing.Bitmap]::new($s.Width, $s.Height)
@@ -89,6 +90,6 @@ jobs:
         with:
           name: store-test
           path: |
-            out/Loadout.msix
+            out/Requeue.msix
             ${{ runner.temp }}/screen.png
             ${{ runner.temp }}/wack.xml
