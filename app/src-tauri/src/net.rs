@@ -48,7 +48,7 @@ fn allowed(url: &str) -> Result<(), String> {
 }
 
 fn builder() -> ureq::AgentBuilder {
-    ureq::AgentBuilder::new().try_proxy_from_env(true).user_agent(concat!("Loadout/", env!("CARGO_PKG_VERSION")))
+    ureq::AgentBuilder::new().try_proxy_from_env(true).user_agent(concat!("Requeue/", env!("CARGO_PKG_VERSION")))
 }
 
 /// For the app's own updates: a file takes longer than a page, and GitHub sends it from another address.
@@ -66,7 +66,7 @@ static PAGES: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| bui
 
 /// Steam refuses a PC that asks too much, first a page and then its whole store, also in the owner's sign-in window.
 /// Asking again keeps that going, so nothing is asked until the wait is over. Each refusal in a row waits longer.
-/// Kept in a file, because closing Loadout does not make Steam forget.
+/// Kept in a file, because closing Requeue does not make Steam forget.
 static WAITS: Mutex<Option<HashMap<String, (u64, u32)>>> = Mutex::new(None);
 const WAITING: &str = "waits";
 

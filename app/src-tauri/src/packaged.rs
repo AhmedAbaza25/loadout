@@ -1,4 +1,4 @@
-//! Loadout from the Microsoft Store. The program is the same one, inside a package that Windows and the Store look after:
+//! Requeue from the Microsoft Store. The program is the same one, inside a package that Windows and the Store look after:
 //! the Store brings new versions, and starting with the computer goes through Windows' own switch for the package.
 //! A new file that a packaged program writes into AppData lands in a private place that no game looks into.
 
@@ -29,7 +29,7 @@ pub fn at_login(on: Option<bool>) -> Result<bool, String> {
     match on {
         Some(true) => {
             let now = t.RequestEnableAsync().and_then(|a| a.join()).map_err(say)?;
-            if lit(now) { Ok(true) } else { Err("Windows has this switched off. Turn Loadout on in Task Manager, Startup apps".into()) }
+            if lit(now) { Ok(true) } else { Err("Windows has this switched off. Turn Requeue on in Task Manager, Startup apps".into()) }
         }
         Some(false) => t.Disable().map(|_| false).map_err(say),
         None => t.State().map(lit).map_err(say),

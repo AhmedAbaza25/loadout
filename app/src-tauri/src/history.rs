@@ -1,4 +1,4 @@
-//! What this PC still remembers about play before Loadout was here, with dates: when achievements were unlocked, Steam's own
+//! What this PC still remembers about play before Requeue was here, with dates: when achievements were unlocked, Steam's own
 //! logs of games opening and closing, screenshots, and how long Windows saw each program in front. Everything is only read,
 //! only for games in the library, and stays on the PC.
 

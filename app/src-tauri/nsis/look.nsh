@@ -1,4 +1,4 @@
-; The look of Loadout's installer: a small dark window, the logo that fills with light, and one button.
+; The look of Requeue's installer: a small dark window, the logo that fills with light, and one button.
 
 !define W 520
 !define H 400
@@ -194,13 +194,13 @@ Function StartPage
   ReadRegStr $ExistingVersion HKCU "${UNINSTKEY}" "DisplayVersion"
   !insertmacro Begin "logo8.bmp"
   ${If} $ExistingVersion == ""
-    !insertmacro Line $Title 200 38 $Font1 ${INK} "Install Loadout"
+    !insertmacro Line $Title 200 38 $Font1 ${INK} "Install ${PRODUCTNAME}"
     !insertmacro Line $Under 242 44 $Font2 ${DIM} "All your games in one library. Version ${VERSION}"
     !insertmacro Button "install.bmp" "Install" GoOn
     !insertmacro Line $Extra 358 24 $Font2 ${DIM} "Choose another folder"
     ${NSD_OnClick} $Extra PickFolder
   ${Else}
-    !insertmacro Line $Title 200 38 $Font1 ${INK} "Update Loadout"
+    !insertmacro Line $Title 200 38 $Font1 ${INK} "Update ${PRODUCTNAME}"
     ${If} $ExistingVersion == "${VERSION}"
       !insertmacro Line $Under 242 44 $Font2 ${DIM} "Version ${VERSION} is already here. This puts its files back.$\nYour library stays as it is."
     ${Else}
@@ -218,7 +218,7 @@ FunctionEnd
 
 Function PickFolder
   Pop $0
-  nsDialogs::SelectFolderDialog "Choose where Loadout goes" "$LOCALAPPDATA"
+  nsDialogs::SelectFolderDialog "Choose where ${PRODUCTNAME} goes" "$LOCALAPPDATA"
   Pop $0
   ${If} $0 != error
     StrCpy $INSTDIR "$0\${PRODUCTNAME}"
@@ -280,9 +280,9 @@ Function DonePage
   GetDlgItem $R0 $HWNDPARENT 2
   EnableWindow $R0 1
   !insertmacro Begin "logo8.bmp"
-  !insertmacro Line $Title 200 38 $Font1 ${INK} "Loadout is ready"
+  !insertmacro Line $Title 200 38 $Font1 ${INK} "${PRODUCTNAME} is ready"
   !insertmacro Line $Under 242 44 $Font2 ${DIM} "Version ${VERSION}"
-  !insertmacro Button "open.bmp" "Open Loadout" OpenIt
+  !insertmacro Button "open.bmp" "Open ${PRODUCTNAME}" OpenIt
   ${IfNot} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
     !insertmacro Line $Extra 358 24 $Font2 ${DIM} "Add a desktop shortcut"
     ${NSD_OnClick} $Extra AddShortcut

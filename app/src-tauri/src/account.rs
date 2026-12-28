@@ -57,7 +57,7 @@ fn cache(app: &AppHandle) -> std::path::PathBuf {
 const HOST: &str = "store.steampowered.com";
 fn later(app: &AppHandle) -> String {
     crate::net::refused(&cache(app), HOST);
-    "Steam is refusing this PC for now, usually after too many requests. Loadout stopped asking. Try again in an hour".into()
+    "Steam is refusing this PC for now, usually after too many requests. Requeue stopped asking. Try again in an hour".into()
 }
 
 fn open(app: &AppHandle, visible: bool) -> Result<WebviewWindow, String> {

@@ -58,7 +58,7 @@ pub fn account(root: &Path) -> Option<Account> {
     Some(Account { id: id.clone(), name: u.text("PersonaName"), short: id.parse::<u64>().ok()?.checked_sub(TO_ACCOUNT)? })
 }
 
-fn libraries(root: &Path) -> Vec<PathBuf> {
+pub fn libraries(root: &Path) -> Vec<PathBuf> {
     let mut a = vec![root.to_path_buf()];
     if let Some(t) = text(&root.join("steamapps/libraryfolders.vdf")) {
         for (_, v) in parse_text(&t).get("libraryfolders").map(|n| n.items().to_vec()).unwrap_or_default() {

@@ -16,7 +16,7 @@ async()=>{const p=await page(1600,1000,1.5);await open(p,'game-'+ONE.id);await p
 async()=>{const p=await page(420,780,2);await open(p,'home');await p.screenshot(f('home-phone'))},
 async()=>{const p=await page(420,780,2);await open(p,'library');await scroll(p,300);await p.screenshot(f('library-phone'))},
 async()=>{const p=await page(420,780,2);await open(p,'game-'+ONE.id);if(!demo){await p.addStyleTag({content:'.hero .art img{object-position:62% 50%!important}'});await p.waitForTimeout(300)}await p.screenshot(f('game-phone'))},
-async()=>{const p=await page(1440,900,1.5);await open(p,'home');await p.click('[data-a=wrap2]');await p.waitForTimeout(1300);for(const i of[3,7]){await p.locator('[data-y=to]').nth(i).click();await p.waitForTimeout(1900)}
+async()=>{const p=await page(1440,900,1.5);await open(p,'home');await p.click('[data-a=wrap2]');await p.waitForTimeout(1300);for(const i of[3,8]){await p.locator('[data-y=to]').nth(i).click();await p.waitForTimeout(1900)}
  const c=await p.evaluate(()=>document.querySelector('canvas[aria-label="Your card to share"]').toDataURL());fs.writeFileSync(path.join(raw,'year-card.png'),Buffer.from(c.split(',')[1],'base64'))}];
 const only=process.argv.find(a=>a.startsWith('only='))?.slice(5);if(only)for(const n of fs.readdirSync(raw))fs.unlinkSync(path.join(raw,n));
 await Promise.all(jobs.filter(j=>!only||j.toString().includes(`f('${only}')`)).map(j=>j()));await b.close();

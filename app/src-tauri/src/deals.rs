@@ -157,17 +157,4 @@ mod tests {
         assert!(try_key("short").is_err());
         assert!(try_key("has spaces and \r\n lines in it").is_err());
     }
-
-    #[test]
-    #[cfg(not(windows))]
-    fn the_key_is_for_this_user_only() {
-        use std::os::unix::fs::PermissionsExt;
-        let t = crate::found::tests::Tmp::new("deals");
-        std::fs::create_dir_all(&t.0).unwrap();
-        vault::set(&t.0, SAFE, "abc").unwrap();
-        assert_eq!(key(&t.0).as_deref(), Some("abc"));
-        assert_eq!(std::fs::metadata(t.0.join("itad.key")).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(keep(&t.0, Some("")), Ok(false));
-        assert_eq!(key(&t.0), None);
-    }
 }

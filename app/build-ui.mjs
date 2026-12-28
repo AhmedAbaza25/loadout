@@ -30,7 +30,7 @@ async function build() {
   await writeFile(join(dist, 'index.html'), html);
   await cp(join(here, 'node_modules/hls.js/dist/hls.light.min.js'), join(dist, 'hls.js'));
   await cp(join(here, 'ui/years.js'), join(dist, 'years.js'));
-  await Promise.all([...['app.js', 'gem.js', 'widget-view.js', 'series.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'playnite.js', 'story.js', 'start.js', 'whatif.js', 'mood.js', 'scores.js', 'widget.css', 'style.css', 'stones', 'ranks', 'avatars'].map(f => cp(join(proto, f), join(dist, f), { recursive: true })), ...['live.js', 'widget.html', 'widget.js'].map(f => cp(join(here, 'ui', f), join(dist, f)))]);
+  await Promise.all([...['app.js', 'room.js', 'room', 'tv.js', 'gem.js', 'sound.js', 'cards.js', 'cards', 'widget-view.js', 'series.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'playnite.js', 'story.js', 'start.js', 'fresh.js', 'whatif.js', 'mood.js', 'look.js', 'daily.js', 'keep.js', 'twin.js', 'pad.js', 'scores.js', 'widget.css', 'style.css', 'stones', 'ranks', 'avatars'].map(f => cp(join(proto, f), join(dist, f), { recursive: true })), ...['live.js', 'widget.html', 'widget.js'].map(f => cp(join(here, 'ui', f), join(dist, f)))]);
   /* an inline <style> makes the app refuse every style="" on that page, which broke the widget once */
   for (const f of ['widget.html', 'index.html']) if (/<style/.test(await readFile(join(dist, f), 'utf8').catch(() => ''))) throw Error(`${f} has an inline <style>`);
 }

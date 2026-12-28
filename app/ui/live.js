@@ -39,17 +39,18 @@ const HOST = (() => {
 
   /* ---------- saving ---------- */
   let saveT, ver = 0;
-  const flush = () => { clearTimeout(saveT); saveT = 0; if (live()) run('save', { state: JSON.stringify(S()) }).catch(e => app.toast('Loadout could not save: ' + e)) };
-  const keep = s => { ver++; wgT ||= setTimeout(widget, 180); if (!saveT) saveT = setTimeout(flush, 300) };
+  let shut = 0;
+  const flush = () => { clearTimeout(saveT); saveT = 0; if (live() && !shut) run('save', { state: JSON.stringify(S()) }).catch(e => app.toast('Requeue could not save: ' + e)) };
+  const keep = s => { ver++; app?.TWN?.soon(); wgT ||= setTimeout(widget, 180); if (!saveT) saveT = setTimeout(flush, 300) };
   addEventListener('beforeunload', () => saveT && flush());
   /* the widget on the desktop follows every change, and is told only when it would look different */
   let wgT = 0, wgWas = null;
   const widget = () => { wgT = 0; if (!live()) return; const d = S().ui.w.on ? app.widgetData() : null, j = JSON.stringify(d); if (j == wgWas) return; wgWas = j; run('widget_set', { show: d }).catch(() => wgWas = null) };
-  event.listen('widget-play', ({ payload: id }) => { const g = live() && app.game(id); if (g) app.A.play({ id }) });
+  event.listen('widget-play', ({ payload: id }) => { const g = live() && app.game(id); if (g) app.A.play({ id, now: 1 }) });
   /* the widget's right click, and its empty places */
   event.listen('widget-do', ({ payload: [what, id] }) => {
     const a = app; if (!live()) return; const g = a.game(id), w = S().ui.w;
-    if (what == 'play') { if (g) a.A.play({ id }) }
+    if (what == 'play') { if (g) a.A.play({ id, now: 1 }) }
     else if (what == 'page') { if (g) a.go('game-' + id) }
     else if (what == 'folder') { const i = g ? a.copies(g).findIndex(c => c.path && c.inst != 'none') : -1; if (i >= 0) a.A.opendir({ g: id, id: i }) }
     else if (what == 'out') { if (w.ids.includes(id)) a.A.wput({ id }) }
@@ -68,7 +69,16 @@ const HOST = (() => {
     keep(k, v) { kept[k] = v; if (facts.db) try { facts.db.transaction('f', 'readwrite').objectStore('f').put(v, k) } catch {} },
   }, kept = {};
   const seen = {}, listed = {}, ART = {};
-  const read = async (url, age) => { const p = await run('page', { url, maxAge: age }); return { ...p, fresh: Date.now() / 1000 - p.at < 5 } };
+  /* How each site has been answering: when it last did, and since when it does not. A page that is not there is still an answer, and without internet nobody is at fault */
+  const hear = () => kept._hear ??= {}; let hearT = 0;
+  function heard(url, at, why = '') {
+    const h = hear()[new URL(url).host] ??= { ok: 0, n: 0, from: 0 }; hearT ||= setTimeout(() => { hearT = 0; facts.keep('_hear', kept._hear) }, 5e3);
+    if (at > h.ok) h.ok = at; if (why === null) { h.n = h.from = 0; delete h.u } else if (why && navigator.onLine && !/status code (400|404|410)\b/.test(why)) { h.n++; h.from ||= Date.now(); h.u = url }
+  }
+  const read = async (url, age) => {
+    let p; try { p = await run('page', { url, maxAge: age }) } catch (e) { heard(url, 0, String(e) || 'no answer'); throw e }
+    const fresh = Date.now() / 1000 - p.at < 5; heard(url, p.at * 1e3, p.stale ? 'no answer' : fresh ? null : ''); return { ...p, fresh };
+  };
   const HOUR = 3600;
 
   /* ---------- Steam's store: details of one game ---------- */
@@ -637,6 +647,34 @@ const HOST = (() => {
     }
     busyQ = 0; nowK = ''; jobEnd('details');
   }
+
+  /* ---------- how long a game is ---------- */
+  /* Nobody gives this away as a number, so it is read from the players: the hours of the last hundred who reviewed the game on Steam, through Steam's own
+     open address. A game with nobody to play alone has no end, and a new one with few reviews says nothing yet */
+  const longQ = new Set; let longOn = 0;
+  const keptLong = () => kept._long ??= {}, longOf = k => { const x = keptLong()[k]; return x?.l || null };
+  const endless = k => { const p = ART[k]?.[6]?.p; return p?.length ? !p.includes(2) : false };
+  function long(k) {
+    if (!/^s\d+$/.test(k) || endless(k)) return null; const x = keptLong()[k];
+    if (!x || Date.now() - x.at > (x.l ? 90 : 20) * DAY) { longQ.add(k); longs() } return longOf(k);
+  }
+  async function longs() {
+    if (longOn) return; longOn = 1; await sleep(1500);
+    while (longQ.size && navigator.onLine) {
+      const [k] = longQ; longQ.delete(k);
+      try {
+        const q = { appid: +k.slice(1), filter: 1, num_per_page: 100, languages: ['all'], purchase_type: 1 }, p = await read('https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=' + encodeURIComponent(JSON.stringify(q)), 30 * 24 * HOUR);
+        const l = spanOf(JSON.parse(p.body).response?.reviews); keptLong()[k] = { at: Date.now(), l }; if (l) LEN[k] = Math.round(l[1]); facts.keep('_long', kept._long); draw(); await sleep(p.fresh ? 2500 : 5);
+      } catch { break }
+    }
+    longOn = 0;
+  }
+  function spanOf(reviews) {
+    const h = (reviews || []).filter(r => !r.refunded).map(r => (+r.author?.playtime_forever || 0) / 60).filter(x => x > 0).sort((a, b) => a - b); if (h.length < 30) return null;
+    const at = p => +h[Math.floor(h.length * p)].toFixed(1); return [at(.25), at(.5), at(.75), h.length];
+  }
+  /* the games whose length helps today: the month's, the ones that were started, and the ones about to leave Game Pass */
+  const longNow = () => { const s = S(); for (const g of s.games) if (app.counts(g) && !/done|archived/.test(g.stat) && (s.mon.ids.includes(g.id) || g.hrs >= 1 && Date.now() - g.last < 200 * DAY)) long(keyOf(g)) };
   addEventListener('online', () => { hold = 0; bad.clear(); work(); refresh() });
 
   /* ---------- achievements ---------- */
@@ -700,6 +738,8 @@ const HOST = (() => {
     try { e.m[w] = await askArq(`search/advanced?order=desc&sort=relevance&pagesize=20&answers=1&tagged=${encodeURIComponent(e.tag)}&q=${encodeURIComponent(w)}`, 14) } catch { delete e.m[w]; app.toast('Arqade did not answer. Try again in a while') } draw(0);
   }
   const stuckMore = (g, q) => arq[g.id]?.m[askKey(q)] || [], stuckAsking = (g, q) => arq[g.id]?.m[askKey(q)] === null, stuckAsked = (g, q) => !arq[g.id]?.tag || Array.isArray(arq[g.id].m[askKey(q)]);
+  /* the last few with their dates, for the day the owner comes back to the game */
+  const lately = (g, l) => { const x = l.filter(([k, t]) => k && t > 1e9).sort((a, b) => b[1] - a[1]).slice(0, 5); if (x.length) g.ul = Object.fromEntries(x) };
   /* the owner's own unlocked state, from the files Steam keeps on this PC. Returns what is new */
   async function mine(g, quiet) {
     const c = app.copies(g).find(c => c.src == 'steam'); if (!c?.ref) return localMine(g);
@@ -707,14 +747,14 @@ const HOST = (() => {
     const k = keyOf(g);
     merge(k, l.map(a => [clean(a.name), a.desc, null, a.hidden ? 1 : 0, link(a.icon), a.key]));
     const had = new Set(g.un || []), un = l.filter(a => a.at != null).map(a => a.key), fresh = g.un ? un.filter(x => !had.has(x)) : [];
-    g.un = un; if (!quiet) facts.put(k);
+    g.un = un; lately(g, l.map(a => [a.key, a.at])); if (!quiet) facts.put(k);
     return fresh.map(x => ACH[k].findIndex(a => a[5] == x)).filter(i => i >= 0);
   }
   /* what Playnite's achievements add-on knew, by Steam's own names and then by the names people read. A file of the game that says more wins */
   async function fromPlaynite(g) {
     const k = keyOf(g); await list1(k); if (!ACH[k]) return;
     const by = new Map(ACH[k].flatMap(a => [[norm(a[0]), a[5]], [String(a[5]).toLowerCase(), a[5]]])), got = g.pm.map(([id, name, at]) => [by.get(id.toLowerCase()) || by.get(norm(name)), at]).filter(x => x[0]), un = [...new Set(got.map(x => x[0]))];
-    if (un.length <= (g.un?.length || 0)) return; g.un = un; g.sv = 'Playnite';
+    if (un.length <= (g.un?.length || 0)) return; g.un = un; lately(g, got); g.sv = 'Playnite';
     const at = got.map(x => x[1]).filter(t => t > 1e9).sort((a, b) => a - b), P = kept._past ??= {}; if (at.length) (P.un ??= {})[k] = at;
   }
   /* some local copies write their own list of what was unlocked, beside their saves */
@@ -725,8 +765,8 @@ const HOST = (() => {
     /* no such file: many games name their achievements in the save itself */
     if (!Object.keys(l).length) { if (!g.save?.dir) return []; await list1(k); if (!ACH[k]) return []; own = 1; l = Object.fromEntries((await run('save_unlocks', { dir: g.save.dir, ids: ACH[k].map(a => a[5]).filter(Boolean) }).catch(() => [])).map(x => [x, 0])) }
     await list1(k); if (!ACH[k]) return [];
-    const un = Object.keys(l).filter(x => ACH[k].some(a => a[5] == x)); if (!un.length || g.sv == 'Playnite' && un.length <= (g.un?.length || 0)) return []; const had = new Set(g.un || []), fresh = g.un ? un.filter(x => !had.has(x)) : [];
-    g.un = un; g.sv = own ? 'its save' : 'the achievements file beside its saves'; const t = Object.values(l).filter(t => t > 1e9); if (t.length) { const P = kept._past ??= {}; (P.un ??= {})[k] = t.sort((a, b) => a - b) }
+    const un = Object.keys(l).filter(x => ACH[k].some(a => a[5] == x)); if (!un.length || g.sv == 'Playnite' && un.length <= (g.un?.length || 0)) return []; const had = new Set(g.un || []), fresh = g.un || eye.none == g.id ? un.filter(x => !had.has(x)) : [];
+    g.un = un; lately(g, Object.entries(l)); g.sv = own ? 'its save' : 'the achievements file beside its saves'; const t = Object.values(l).filter(t => t > 1e9); if (t.length) { const P = kept._past ??= {}; (P.un ??= {})[k] = t.sort((a, b) => a - b) }
     return fresh.map(x => ACH[k].findIndex(a => a[5] == x));
   }
 
@@ -740,7 +780,7 @@ const HOST = (() => {
     /* a store that gives no picture or no rarity borrows them from Steam's list for the same achievement */
     const twin = new Map((ACH[keyOf(g)] || []).map(x => [norm(x[0]), x])), was = g.sl ? new Set(g.un || []) : null;
     ACH[key] = l.map(a => { const n = clean(a.name || a.key), t = twin.get(norm(n)); return [n, plain(a.desc) || t?.[1] || '', a.pct == null ? t?.[2] ?? null : Math.round(a.pct * 10) / 10, a.hidden ? 1 : 0, link(a.icon) || t?.[4] || '', a.key] }).sort((a, b) => (b[2] || 0) - (a[2] || 0));
-    g.sl = k; g.un = l.filter(a => a.at != null).map(a => a.key); delete g.sv; facts.put(key);
+    g.sl = k; g.un = l.filter(a => a.at != null).map(a => a.key); delete g.sv; lately(g, l.map(a => [a.key, a.at])); facts.put(key);
     const at = l.map(a => a.at).filter(t => t > 1e9).sort((a, b) => a - b), P = kept._past ??= {}; if (at.length) (P.un ??= {})[keyOf(g)] = at;
     return was ? g.un.filter(x => !was.has(x)).map(x => ACH[key].findIndex(a => a[5] == x)) : [];
   }
@@ -753,7 +793,7 @@ const HOST = (() => {
   /* how far a reading is, from the store itself */
   const stores = new Map, steps = {};
   const readLine = k => { const r = reads[k]; return r ? `Reading your achievements${r.of > 1 ? `, ${r.n} of ${r.of} games` : ''}<span class="meter mini"><i style="width:${r.of ? Math.max(3, r.n / r.of * 100) : 3}%"></i></span>` : steps[k]?.startsWith('code:') ? `Say yes in your browser. The code there is <b>${steps[k].slice(5).replace(/[^\w-]/g, '')}</b>${other(k)}` : steps[k] == 'wait' ? pasting[k] ? 'Signing in' : waits(k) : 'Signed in. Asking for your games' };
-  /* the store's own page is open in a window over Loadout. Nothing has to be copied: the window closes when the store let the owner in */
+  /* the store's own page is open in a window over Requeue. Nothing has to be copied: the window closes when the store let the owner in */
   const waits = k => `Sign in on the ${app.SRC[k]} page that opened. It closes when you are in.<span class="lnks">${BROWSER.includes(k) ? `<button type="button" class="lnk" data-a="storein" data-id="${k}" data-how="browser">Use my browser instead</button>` : ''}<button type="button" class="lnk" data-a="storestop" data-id="${k}">Cancel</button></span>`;
   event.listen('store', ({ payload: [k, step, n] }) => { if (!live()) return; if (step == 'read') return stores.get(k)?.(n); steps[k] = step; const e = document.querySelector(`[data-read="${k}"]`); if (e) e.innerHTML = readLine(k) });
   /* reads them in small groups, the last played first. Games the store has no list for are asked about again after a month */
@@ -808,11 +848,32 @@ const HOST = (() => {
   const pasteBox = k => `<span class="pst"><span class="pstl"><span>Sign in in your browser</span><span><span>${k == 'epic' ? 'On the page with the code, press <kbd>Ctrl A</kbd> then <kbd>Ctrl C</kbd>' : 'On the empty page at the end, press <kbd>Ctrl L</kbd> then <kbd>Ctrl C</kbd>'}</span></span><span>Come back and paste it here</span></span><input data-paste="${k}" type="text" autocomplete="off" spellcheck="false" placeholder="Paste here" aria-label="Paste what ${app.SRC[k]} showed in your browser">${k == 'epic' ? '<span>Epic says not to share that code. It stays on this PC.</span>' : ''}<span class="lnks"><button type="button" class="lnk" data-a="storein" data-id="${k}">Sign in here instead, nothing to copy</button><button type="button" class="lnk" data-a="storestop" data-id="${k}">Cancel</button></span></span>`;
   /* the same sign-in, for Settings and for the first run */
   const sign = {
-    can: k => k == 'steam' || WITH.includes(k) && boot.pc.os == 'windows', on: k => k == 'steam' ? S().told.steamIn && !S().told.steamLate : !!signed(k) && !signed(k).late,
+    can: k => k == 'steam' || WITH.includes(k), on: k => k == 'steam' ? S().told.steamIn && !S().told.steamLate : !!signed(k) && !signed(k).late,
     busy: k => k == 'steam' ? !!app.busy.steamIn : !!(app.busy['in' + k] || pasting[k]), reading: k => !!reads[k], fail: k => fails[k] || '',
     line: k => k == 'steam' ? app.busy.steamIn ? waits(k) : '' : pasting[k] && !app.busy['in' + k] ? pasteBox(k) : app.busy['in' + k] || reads[k] ? `<span data-read="${k}" data-own>${readLine(k)}</span>` : '',
     go: k => k == 'steam' ? app.A.steamin() : storeIn(k), any: () => app.busy.steamIn || WITH.some(k => app.busy['in' + k]),
   };
+  /* ---------- how each store is doing, for its page in Settings ---------- */
+  const quiet1 = h => h?.n >= 3 && navigator.onLine && Object.values(hear()).some(x => x != h && x.ok > h.from);
+  const site = (n, host) => { const h = hear()[host]; return h && (h.ok || h.n) ? [{ n, at: h.ok, st: quiet1(h) ? 'bad' : h.ok ? 'ok' : 'off', w: 1, say: quiet1(h) ? `It does not answer right now.${h.ok ? ' What was read before stays, and' : ''} Requeue keeps trying.` : '' }] : [] };
+  function health() {
+    const s = S(), out = connected().map(k => {
+      const l = s.link[k] || {}, i = signed(k), on = here.includes(k), into = (st, n, at, say, t) => ({ n, at, st, say, ...(t ? { fix: [k == 'steam' ? 'steamin' : 'storein', k, t] } : {}) });
+      const acc = !sign.can(k) ? [] : sign.busy(k) ? [into('ok', 'Your account', 0, 'Signing in')] : k == 'steam' ? [s.told.steamLate ? into('ask', 'Everything you own', s.told.steamIn, 'Your sign-in ended. What was read stays.', 'Sign in again') : s.told.steamIn ? into('ok', 'Everything you own', s.told.steamIn) : into('off', 'Everything you own', 0, 'Sign in to add games that are not installed, and your wishlist.', 'Sign in')]
+        : [i?.late ? into('ask', 'Achievements and hours', i.at, 'Your sign-in ended. What was read stays.', 'Sign in again') : i?.why ? into('bad', 'Achievements and hours', i.at, `Some could not be read: ${i.why.replace(/\.$/, '')}. Requeue tries again tomorrow.`) : i ? into('ok', 'Achievements and hours', i.at) : into('off', 'Achievements and hours', 0, 'Sign in to add them.', 'Sign in')];
+      return { k, parts: [{ n: k == 'steam' ? 'Installed games, hours, achievements' : 'Installed games', at: l.at, st: on ? 'ok' : 'off', say: on ? '' : 'Its program is not on this PC. Its games stay in your library.' }, ...acc,
+        ...(k == 'steam' ? site('Prices and game pages', 'store.steampowered.com') : k == 'epic' ? site('Free games', 'store-site-backend-static.ak.epicgames.com') : k == 'gog' ? site('Prices and games', 'catalog.gog.com') : k == 'xbox' && s.conn.pass ? site('Game Pass list', 'catalog.gamepass.com') : [])] };
+    });
+    for (const [i, n, d, what, host, k] of [['tag', 'Prices of other stores', 'CheapShark', 'Prices and lowest prices', 'www.cheapshark.com'], ['gift', 'Free games of small stores', 'GamerPower', 'What is free now', 'www.gamerpower.com'], ['book', 'Questions and answers', 'Arqade', 'Get unstuck', 'api.stackexchange.com'], ['lib', 'Series and first releases', 'Wikidata', 'Facts about games', 'www.wikidata.org'], ['', '', '', 'New and popular', 'itch.io', 'itch']]) if (!k || !out.some(x => x.k == k)) { const p = site(what, host); if (p.length) out.push({ k: k || '', i, n, d, parts: p }) }
+    return out;
+  }
+  /* the owner asked: the launchers, the accounts, the stores, and once more every site that did not answer */
+  async function readAgain() {
+    if (!navigator.onLine) return app.toast('There is no internet right now'); await app.A.linkall();
+    for (const k of WITH) if (signed(k) && !signed(k).late) await readStore(k); for (const h of Object.values(hear())) if (h.n && h.u) await read(h.u, 0).catch(() => {});
+    await refresh(); app.toast(app.DLY.need() ? 'Read again. One still needs you' : app.DLY.count('bad') ? 'Read again. One still does not answer' : 'Everything was read again'); app.render(1);
+  }
+
   /* once a day, one store after the other */
   async function storesDaily() { for (const k of WITH) if (signed(k) && !signed(k).late && Date.now() - (signed(k).at || 0) > DAY) await readStore(k) }
   /* Galaxy keeps what was unlocked on this PC. It is used without a sign-in when every key is one that Steam's list also has */
@@ -825,8 +886,8 @@ const HOST = (() => {
     app.sync(); app.save(); draw(0);
   }
 
-  /* ---------- play from before Loadout ----------
-     Saves, Steam's logs, screenshots, achievements and Windows' own count, with dates. All of it is only read and stays on this PC. */
+  /* ---------- play from before Requeue ----------
+     Saves, Steam's logs, screenshots, achievements${boot.pc.os == 'windows' ? " and Windows' own count" : ''}, with dates. All of it is only read and stays on this PC. */
   let memAt = 0, memN = 0, memT = 0;
   /* games that were just added are looked at a little later, all together */
   const memSoon = () => { clearTimeout(memT); memT = setTimeout(() => memory().catch(() => {}), 12e3) };
@@ -957,12 +1018,12 @@ const HOST = (() => {
     /* said once, when Playnite is on this PC */
     async ask() { if (S().told.pn || boot.pc.os != 'windows' || !await playnite.find()) return; S().told.pn = 1; app.save(); app.toast('Playnite is on this PC. Your hours, ratings and achievements can come with you', () => app.A.playnite(), 'Bring them') },
   };
-  const NOT = 'Loadout cannot read achievements from';
+  const NOT = 'Requeue cannot read achievements from';
   function noAch(g) {
     const n = INFO[keyOf(g)]?.[7], st = app.copies(g).some(c => c.src == 'steam');
     if (st) return n ? `This game has ${n} achievements. Steam has not saved yours on this PC yet. Open the game once, and they show up here.` : INFO[keyOf(g)] ? 'This game has no achievements.' : 'Steam has not said yet if this game has achievements.';
     const k = WITH.find(k => app.copies(g).some(c => c.src == k));
-    if (k && boot.pc.os == 'windows') return reads[k] ? `Reading your achievements from ${app.SRC[k]}.` : signed(k) && !signed(k).late ? kept._none?.[k]?.[g.id] ? `${app.SRC[k]} has no achievements for this game.` : `${app.SRC[k]} has not given the achievements of this game yet.` : `Sign in to ${app.SRC[k]} once, in Settings, Connections, and your achievements show up here.`;
+    if (k) return reads[k] ? `Reading your achievements from ${app.SRC[k]}.` : signed(k) && !signed(k).late ? kept._none?.[k]?.[g.id] ? `${app.SRC[k]} has no achievements for this game.` : `${app.SRC[k]} has not given the achievements of this game yet.` : `Sign in to ${app.SRC[k]} once, in Settings, Connections, and your achievements show up here.`;
     if (app.linked(g)) return `${NOT} ${app.SRC[g.src]} yet.`;
     return 'This game has no achievements.';
   }
@@ -1001,19 +1062,19 @@ const HOST = (() => {
   const eachCopy = fn => S().games.forEach(g => { fn(g, g); (g.also || []).forEach(c => fn(c, g)) });
   /* what is plugged in now. A drive that is gone keeps everything the app knew about it */
   function drives(list) {
-    const s = S(), was = s.drives.map(d => d.id + d.on + d.l + Math.round(d.cap - d.other)).join(); let back = 0;
+    const s = S(), was = s.drives.map(d => d.id + d.on + d.l + Math.round(d.cap - d.other)).join(); let back = 0; const on = [];
     s.drives.forEach(d => { if (!list.some(x => x.id == d.id)) d.on = 0 });
     for (const x of list) {
       let d = s.drives.find(d => d.id == x.id);
       if (!d) s.drives.push(d = { id: x.id, n: x.name || (x.external ? 'External drive' : x.letter == 'C:' || x.letter == '/' ? 'System drive' : 'Drive'), l: x.letter, on: 1, other: 0, scan: Date.now() });
-      if (!d.on) back = 1;
+      if (!d.on) { back = 1; on.push(d) }
       if (d.l != x.letter) { const from = d.l; eachCopy(c => { if (c.drive == d.id) for (const k of ['path', 'launch', 'exe']) if (c[k]?.startsWith(from)) c[k] = x.letter + c[k].slice(from.length) }); s.folders.forEach(f => { if (f.drive == d.id) { const p = x.letter + f.path.slice(from.length); if (SCAN[f.path]) SCAN[p] = SCAN[f.path]; f.path = p } }); d.l = x.letter }
       Object.assign(d, { on: 1, cap: x.total / GB, ext: x.external ? 1 : 0, free: x.free / GB });
     }
     const used = {}; eachCopy(c => { if (c.inst && c.inst != 'none' && c.drive) used[c.drive] = (used[c.drive] || 0) + (c.size || 0) });
     s.drives.forEach(d => { if (d.on) d.other = Math.max(0, d.cap - d.free - (used[d.id] || 0)) });
     s.drives.sort((a, b) => (a.ext || 0) - (b.ext || 0) || a.l.localeCompare(b.l));
-    return { back, changed: was != s.drives.map(d => d.id + d.on + d.l + Math.round(d.cap - d.other)).join() };
+    return { back, on, changed: was != s.drives.map(d => d.id + d.on + d.l + Math.round(d.cap - d.other)).join() };
   }
 
   /* ---------- what the launchers have on this PC ---------- */
@@ -1121,32 +1182,41 @@ const HOST = (() => {
     app.begin(g, asked1.id == g.id && Date.now() - asked1.at < 18e4 ? '' : app.linked(g) ? app.SRC[g.src] : 'the desktop');
     app.playing.at = p.at; app.playing.off = Math.max(0, Date.now() - p.at - p.ms); app.playing.got = g.got; app.drawNow();
   }
+  /* Steam's own file is watched in Rust. A local game writes its achievements file or its save, so the date of those is asked every 15 seconds */
+  const eye = { id: '', at: 0, stamp: 0, none: '' };
+  async function look1(id) {
+    const g = app.game(id); if (!g?.app || app.from1(g) || app.copies(g).some(c => c.src == 'steam') || eye.id == id && Date.now() - eye.at < 15e3) return;
+    const first = eye.id != id; if (first) eye.stamp = 0; Object.assign(eye, { id, at: Date.now() }); const t = await run('local_stamp', { steam: +g.app, dir: g.path || '', save: g.save?.dir || '' }).catch(() => 0);
+    if (eye.id != id || !first && t == eye.stamp) return; eye.stamp = t; if (first) { await mine(g); /* nothing was known until now, so the first one that shows up is new */ eye.none = g.un ? '' : id } else await unlockedNow(id);
+  }
+  /* what was unlocked since the last look, shown one after the other. Nobody sees this window behind a game, so Windows says it too, except for Steam's games: Steam does that */
+  async function unlockedNow(id) {
+    const g = live() && app.game(id); if (!g) return; const full = app.perfect(g), n = await mine(g); app.save(); if (S().ui.pop) shown1(g, n);
+    if (!full && app.perfect(g)) app.cheer(); app.render(1); app.drawNow();
+  }
+  const shown1 = (g, n) => { n.slice(0, 3).forEach((i, k) => setTimeout(() => app.popAch(g, i), k * 5400)); if (n.length && !document.hasFocus() && !app.copies(g).some(c => c.src == 'steam')) run('notify', { title: n.length > 1 ? `${n.length} achievements unlocked` : 'Achievement unlocked', body: `${n.length > 1 ? '' : app.ach(g)[n[0]][0] + ', '}${g.t}` }).catch(() => {}) };
   event.listen('play-start', e => live() && started(e.payload));
   event.listen('play-tick', ({ payload: p }) => {
-    if (!live()) return; if (app.playing?.id != p.id) return started(p);
+    if (!live()) return; if (app.playing?.id != p.id) return started(p); look1(p.id).catch(() => {});
     const off = Date.now() - p.at - p.ms; if (off - (app.playing.off || 0) > 2e4) app.playing.off = off;
     if (app.restDue() && app.playing.told != app.playing.next) { app.playing.told = app.playing.next; const g = app.game(p.id); run('notify', { title: g.t, body: app.restText() }) }
   });
   event.listen('play-stop', async ({ payload: p }) => {
     if (!live() || app.playing?.id != p.id) return;
-    const g = app.game(p.id); if (g) { await mine(g); app.sync(); setTimeout(() => app.playing?.id != g.id && bkQuiet(g), 1e4) }
+    const g = app.game(p.id); if (g) { eye.id = ''; await unlockedNow(g.id); app.sync(); setTimeout(() => app.playing?.id != g.id && bkQuiet(g), 1e4) }
     /* the store needs a moment to know what was unlocked */
-    const sk = g && !onSteamToo(g) && WITH.find(k => signed(k) && app.copies(g).some(c => c.src == k)); if (sk) setTimeout(() => readStore(sk, g).then(l => { if (S().ui.pop) l.slice(0, 3).forEach(([g, i], n) => setTimeout(() => app.popAch(g, i), n * 5400)); if (l.length && app.perfect(g)) app.cheer() }).catch(() => {}), 2e4);
+    const sk = g && !onSteamToo(g) && WITH.find(k => signed(k) && app.copies(g).some(c => c.src == k)); if (sk) setTimeout(() => readStore(sk, g).then(l => { if (S().ui.pop) shown1(g, l.map(x => x[1])); if (l.length && app.perfect(g)) app.cheer() }).catch(() => {}), 2e4);
     app.playing.off = Date.now() - p.at - p.ms; app.A.closed();
     setTimeout(() => reread(connected().filter(k => k == 'steam')).catch(() => {}), 15e3);
   });
-  event.listen('achievements', async ({ payload: id }) => {
-    const g = live() && app.game(id); if (!g) return; const full = app.perfect(g), n = await mine(g); app.save();
-    if (S().ui.pop) n.slice(0, 3).forEach((i, k) => setTimeout(() => app.popAch(g, i), k * 5400));
-    if (!full && app.perfect(g)) app.cheer(); app.render(1); app.drawNow();
-  });
+  event.listen('achievements', ({ payload: id }) => unlockedNow(id));
 
   /* ---------- Epic's free games, the exchange rate, Game Pass, the Steam wishlist ---------- */
   let nextFree = Infinity, freeAt = Infinity, freeT = 0;
   /* the list changes at a set hour, and Epic gives a new game every day in the holidays, so the next look is set for that hour */
   const freeAgain = ms => { clearTimeout(freeT); freeAt = Date.now() + ms; freeT = setTimeout(() => { freeAt = Infinity; free().then(() => draw()).catch(() => freeAgain(6e5)) }, ms) };
-  const freeWhen = () => { if (!isFinite(nextFree)) return ''; const h = (nextFree - Date.now()) / 36e5, d = new Date(nextFree); return h < 1 ? 'The next one arrives any minute.' : `The next one arrives ${d.toDateString() == new Date().toDateString() ? 'today' : d.toDateString() == new Date(Date.now() + DAY).toDateString() ? 'tomorrow' : 'on ' + d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} at ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.` };
-  async function free() {
+  const freeWhen = () => { if (!isFinite(nextFree)) return ''; const h = (nextFree - Date.now()) / 36e5, d = new Date(nextFree); return h < 1 ? 'Epic’s next one arrives any minute.' : `Epic’s next one arrives ${d.toDateString() == new Date().toDateString() ? 'today' : d.toDateString() == new Date(Date.now() + DAY).toDateString() ? 'tomorrow' : 'on ' + d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} at ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.` };
+  async function epicFree() {
     const list = async age => JSON.parse((await read(`https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=${where().toUpperCase()}&allowCountries=${where().toUpperCase()}`, age)).body).data.Catalog.searchStore.elements;
     const given = (x, k) => (x.promotions?.[k] || []).flatMap(p => p.promotionalOffers).filter(p => p.discountSetting?.discountPercentage === 0), now = Date.now(), out = [];
     /* an offer that has ended, or one still listed as coming after it began, means the copy is an old one */
@@ -1160,14 +1230,66 @@ const HOST = (() => {
       /* Epic gives no price for some of them, so the one on Steam stands in */
       if (!was) { const t = (await find1(g.t))[0]; if (t?.s == 1) { was = INFO[t.g.id][2]; g.tags = t.g.tags; g.app0 = t.g.id; assets([t.g.id]) } }
       INFO[id] = [0, 0, was, 100, '', 0, 0, 0, plain(x.description), g.dev, 0, '', '', 0, 0]; g.i = INFO[id];
-      out.push([id, 'epic', Math.max(0, Math.ceil((Date.parse(o.endDate) - now) / DAY))]);
+      out.push([id, 'epic', Date.parse(o.endDate)]);
     }
     const later = (k, f) => l.flatMap(x => given(x, k).map(p => Date.parse(p[f]))).filter(t => t > now);
     nextFree = Math.min(...later('upcomingPromotionalOffers', 'startDate'));
     freeAgain(old(l) ? 6e5 + 5e3 : Math.min(nextFree, ...later('promotionalOffers', 'endDate'), now + 3 * HOUR * 1000) - now + 5e3);
-    const known = S().told.free || []; FREE.splice(0, 99, ...out);
-    if (S().ui.fbell && S().told.free) out.filter(x => !known.includes(x[0]) && !own(more[x[0]])).forEach(x => run('notify', { title: `${more[x[0]].t} is free on Epic Games`, body: `Claim it within ${app.days(x[2])}.` }));
-    S().told.free = out.map(x => x[0]); app.save();
+    return out;
+  }
+  /* games on Steam that cost nothing for a few days and are kept. The page does not say when an offer ends */
+  async function steamFree() {
+    const l = (await listing('maxprice=free&specials=1', 3 * HOUR)).filter(g => INFO[g.id][3] == 100);
+    for (const g of l) more[g.id] = Object.assign(more[g.id] || {}, g, { offer: 1 }); assets(l.map(g => g.id));
+    return l.map(g => [g.id, 'steam', null]);
+  }
+  /* GamerPower keeps a list of what every store gives away. A key that has to be won or asked for is not a free game, and neither is one for a phone or a headset */
+  const GIVES = [[/epic/i, 'epic'], [/steam/i, 'steam'], [/\bgog\b/i, 'gog'], [/itch/i, 'itch'], [/ubisoft|uplay/i, 'ubisoft'], [/\b(ea|origin)\b/i, 'ea'], [/battle\.?net|blizzard/i, 'battlenet'], [/microsoft|xbox/i, 'xbox'], [/indie ?gala/i, 'indiegala']];
+  async function powerFree() {
+    const l = JSON.parse((await read('https://www.gamerpower.com/api/giveaways?type=game', 3 * HOUR)).body), now = Date.now(), out = [], time = t => Date.parse(String(t || '').replace(' ', 'T') + 'Z') || 0;
+    if (!Array.isArray(l)) throw 'no list';
+    for (const x of l) {
+      const m = String(x.title || '').match(/^(.+?)\s*\(([^()]+)\)\s*(key\s+)?giveaway$/i), end = time(x.end_date), url = link(x.open_giveaway_url); if (!m || m[3] || !url || !/^https:\/\/www\.gamerpower\.com\//.test(url) || x.status && x.status != 'Active') continue;
+      const on = String(x.platforms || ''), shop = GIVES.find(([r]) => r.test(m[2]))?.[1]; if (!shop || !/\bPC\b/.test(on) || /mobile|\bvr\b|\brift\b/i.test(m[2])) continue;
+      /* with no last day, an old line in the list is more likely to be over than still on */
+      if (end ? end <= now : now - time(x.published_date) > 45 * DAY) continue;
+      const id = 'gp' + (+x.id || 0), was = +String(x.worth || '').replace(/[^\d.]/g, '') || 0, t = clean(plain(m[1])), wide = link(x.image) || link(x.thumbnail);
+      const g = more[id] = Object.assign(more[id] || {}, { id, t, tags: more[id]?.tags || [], stores: TINY.includes(shop) ? [] : [shop], dev: '', year: 0, rel: '', time: 0, soon: 0, meta: 0, offer: 1, shop, url, wide });
+      INFO[id] = [0, 0, was, 100, '', 0, 0, 0, plain(x.description), '', 0, '', '', 0, 0]; g.i = INFO[id]; out.push([id, shop, end || null]);
+    }
+    return out;
+  }
+  const TINY = ['itch', 'indiegala'], GIVEN = { epic: null, steam: null, power: null };
+  /* one game stands once: the store's own word first, then the list. The last day comes from whichever knows it */
+  function freeMix() {
+    const now = Date.now(), by = new Map;
+    for (const [id, shop, end] of Object.values(GIVEN).flatMap(l => l || [])) {
+      if (end && end <= now || !more[id]) continue; const k = norm(more[id].t), was = by.get(k); if (was) { if (was[1] == shop) was[2] ??= end; continue } by.set(k, [id, shop, end]);
+    }
+    /* claimed from one source, it is not offered again from another */
+    const mine = new Set(S().claimed.map(id => app.cat(id)).filter(Boolean).map(g => norm(g.t)));
+    const l = [...by].filter(([k, x]) => S().claimed.includes(x[0]) || !mine.has(k)).map(([, [id, shop, end]]) => [id, shop, end ? Math.max(0, Math.ceil((end - now) / DAY)) : null]);
+    FREE.splice(0, 999, ...l.sort((a, b) => (TINY.includes(a[1]) - TINY.includes(b[1])) || (a[2] ?? 99) - (b[2] ?? 99) || (INFO[b[0]][2] || 0) - (INFO[a[0]][2] || 0)));
+  }
+  /* a cover for the games of the large stores. Steam is asked about a few names at most, and remembers them for a month */
+  async function freeArt() {
+    for (const [id, shop] of FREE.filter(x => /^gp/.test(x[0]) && !TINY.includes(x[1])).slice(0, 10)) {
+      const g = more[id]; if (g.seen1) continue; g.seen1 = 1;
+      const t = (await find1(g.t))[0]; if (t?.s == 1) { g.tags = t.g.tags; g.app0 = t.g.id; await assets([t.g.id]) } else if (shop == 'gog') { const a = await gogArt(g.t).catch(() => null); if (a) { g.tall = a.tall; g.wide = a.wide || g.wide } }
+    }
+  }
+  async function free() {
+    const jobs = { epic: epicFree(), steam: steamFree(), power: powerFree() }, fine = {};
+    /* a source that does not answer keeps what it said last */
+    await Promise.all(Object.entries(jobs).map(([k, p]) => p.then(l => { GIVEN[k] = l; fine[k] = 1; if (live()) { freeMix(); draw() } }, () => {})));
+    if (!live()) return; const t = S().told, known = t.free || [], met = t.free2 ??= {}, of = id => /^gp/.test(id) ? 'power' : /^s\d/.test(id) ? 'steam' : 'epic', name = id => 'n:' + norm(more[id].t);
+    /* the first time a source is read, what is already there is no news */
+    const news = FREE.filter(([id, shop]) => !TINY.includes(shop) && !known.includes(id) && !known.includes(name(id)) && (of(id) == 'epic' ? t.free : met[of(id)]) && app.shopOn(shop) && !S().claimed.includes(id) && !own(more[id]));
+    if (S().ui.fbell && news.length) news.length < 3 ? news.forEach(([id, shop, d]) => run('notify', { title: `${more[id].t} is free on ${app.SRC[shop]}`, body: d == null ? 'It is free for a limited time.' : d < 2 ? 'Claim it today.' : `Claim it within ${app.days(d)}.` }))
+      : run('notify', { title: `${news.length} games are free to keep`, body: news.slice(0, 3).map(x => more[x[0]].t).join(', ') + (news.length > 3 ? ' and more' : '') });
+    for (const k in fine) met[k] = 1;
+    t.free = [...new Set([...FREE.flatMap(x => [x[0], name(x[0])]), ...known.filter(k => k[1] != ':' && !fine[of(k)])])]; app.save();
+    freeArt().then(() => draw()).catch(() => {}); if (!fine.epic) throw 'no answer from Epic';
   }
   async function rate() {
     const d = JSON.parse((await read('https://open.er-api.com/v6/latest/USD', 12 * HOUR)).body); if (!d.rates?.EGP) return;
@@ -1191,21 +1313,30 @@ const HOST = (() => {
     const kind = {}; for (const k of ['all', 'new', 'leaving', 'soon']) (by[k] || []).forEach(i => kind[i] = k);
     const ids = Object.keys(kind); if (READ.pass) READ.pass.of = 4 + Math.ceil(ids.length / 20);
     const prod = await products(ids, () => step('pass'), kept);
-    raw = ids.flatMap(i => { const x = msItem(i, prod[i.toUpperCase()]); if (!x) return []; more[x.id] = Object.assign(more[x.id] || {}, { soon: 0, meta: 0, stores: more[x.id]?.stores || [], ...x }); cost(x.id, 'xbox', x); return [[x.id, kind[i]]] });
+    raw = ids.flatMap(i => { const x = msItem(i, prod[i.toUpperCase()]); if (!x) return []; more[x.id] = Object.assign(more[x.id] || {}, { soon: 0, meta: 0, stores: more[x.id]?.stores || [], ...x }); cost(x.id, 'xbox', x); if (kind[i] == 'leaving') more[x.id].ends = passEnd(prod[i.toUpperCase()]); return [[x.id, kind[i]]] });
     /* the lists name one game more than once, by edition or by product */
     const one = new Map, weight = { leaving: 3, soon: 2, new: 1, all: 0 };
     for (const r of raw) { const k = norm(more[r[0]].t), had = one.get(k); if (!had || weight[r[1]] > weight[had[1]]) one.set(k, r) }
     raw = [...one.values()];
     linkPass(); draw(50);
   }
+  /* Microsoft's store says until when the free copy of a member lasts. That is the last day only for a game on the "Leaving soon" list */
+  const MEMBER = ['9WNZS2ZC9L74', 'B1FFW2F7JKV0'];
+  const passEnd = p => { const l = (p?.DisplaySkuAvailabilities || []).flatMap(s => s.Availabilities || []).filter(a => MEMBER.includes(a.AffirmationId) && a.OrderManagementData?.Price?.ListPrice === 0).map(a => Date.parse(a.Conditions?.EndDate || '')).filter(t => t > Date.now() && t < Date.now() + 45 * DAY); return l.length ? Math.max(...l) : 0 };
+  const daysTo = g => g.ends ? Math.max(0, Math.floor((g.ends - Date.now()) / DAY)) : null;
   /* a Game Pass game that is already in the library or on Steam's list uses that page, so nothing shows twice */
   function linkPass() {
     if (!raw.length) return; const steam = new Map(CAT.map(g => [norm(g.t), g.id]));
     const taken = new Set;
-    PASS.splice(0, 9999, ...raw.flatMap(([id, k]) => { const g = more[id], o = own(g), s = steam.get(norm(g.t)), to = o?.id || s || id; if (taken.has(to)) return []; taken.add(to); pids[to] = g.pid; if (o && !o.tall) { o.tall = g.tall; o.wide ||= g.wide } return [[to, k, null]] }));
+    PASS.splice(0, 9999, ...raw.flatMap(([id, k]) => { const g = more[id], o = own(g), s = steam.get(norm(g.t)), to = o?.id || s || id; if (taken.has(to)) return []; taken.add(to); pids[to] = g.pid; if (o && !o.tall) { o.tall = g.tall; o.wide ||= g.wide } return [[to, k, k == 'leaving' ? daysTo(g) : null]] }));
+    lastDays();
+  }
+  /* one word, once, for a game that was started and is about to go */
+  function lastDays() {
+    if (!live()) return; const s = S(), was = s.told.left ??= {}; for (const p of app.leaving()) { const e = more['x' + (pids[p.g.id] || '').toLowerCase()]?.ends || 1; long(keyOf(p.g)); if (was[p.g.id] == e) continue; was[p.g.id] = e; app.save(); HOST.notify(`${p.g.t} leaves Game Pass ${app.inDays(p.d)}`, `${app.leaveWord(p)}.`) }
   }
   const pids = {};
-  const passNote = () => passBad && !PASS.length ? 'The catalogue could not be read. Loadout tries again in a while.' : !PASS.length ? 'Reading the PC catalogue from Microsoft.' : `The PC catalogue, ${PASS.length} games, read ${app.agoText(passAt)}.`;
+  const passNote = () => passBad && !PASS.length ? 'The catalogue could not be read. Requeue tries again in a while.' : !PASS.length ? 'Reading the PC catalogue from Microsoft.' : `The PC catalogue, ${PASS.length} games, read ${app.agoText(passAt)}.`;
   /* The wishlist comes from the owner's own sign-in when there is one, which also works for a private profile. Without it, Steam only answers for a public one */
   let wishState = '';
   async function steamWish() {
@@ -1428,7 +1559,7 @@ const HOST = (() => {
       for (const g of steam) { await run('launch', { target: 'steam://uninstall/' + g.ref }); await sleep(500) }
       if (rest.length) { if (boot.pc.os == 'windows') await run('launch', { target: 'ms-settings:appsfeatures' }); else if (rest[0].path) await run('open_folder', { path: rest[0].path }) }
       if (local[0]) await run('open_folder', { path: local[0].path });
-      app.toast(steam.length ? 'Steam asks you to confirm. Loadout updates when it is gone.' : rest.length ? 'Remove it in the list that opened. Loadout updates when it is gone.' : 'This is its folder. Run its uninstaller, then scan the drive.');
+      app.toast(steam.length ? 'Steam asks you to confirm. Requeue updates when it is gone.' : rest.length ? 'Remove it in the list that opened. Requeue updates when it is gone.' : 'This is its folder. Run its uninstaller, then scan the drive.');
       [3e4, 12e4].forEach(t => setTimeout(() => reread(connected()).catch(() => {}), t));
     } catch (e) { app.toast(String(e)) }
   }
@@ -1468,8 +1599,8 @@ const HOST = (() => {
     /* the first-run screens cover the whole window, so they get buttons of their own */
     const full = d => { if (!d.open || d.querySelector(':scope>.winc') || !d.matches('.d-start')) return; const c = w.cloneNode(true); c.removeAttribute('id'); c.className = 'winc'; c.addEventListener('click', e => { const x = e.target.closest('button'); if (x) win(x.dataset.w) }); d.append(c) };
     new MutationObserver(() => full(app.dlg)).observe(app.dlg, { childList: true, attributes: true, attributeFilter: ['open', 'class'] }); full(app.dlg);
-    let sent = ''; const place = () => { const r = b[1].getBoundingClientRect(), k = devicePixelRatio, p = [innerWidth - r.right, r.top, r.width, r.height].map(n => Math.round(n * k)); if (p + '' != sent) { sent = p + ''; run('win_place', { right: p[0], top: p[1], width: p[2], height: p[3] }).catch(() => {}) } };
-    new ResizeObserver(place).observe(w); addEventListener('resize', place); place();
+    let sent = ''; const place = () => { if (document.body.dataset.tv) { sent = ''; return void run('win_place', { right: 0, top: 0, width: 0, height: 0 }).catch(() => {}) } const r = b[1].getBoundingClientRect(), k = devicePixelRatio, p = [innerWidth - r.right, r.top, r.width, r.height].map(n => Math.round(n * k)); if (p + '' != sent) { sent = p + ''; run('win_place', { right: p[0], top: p[1], width: p[2], height: p[3] }).catch(() => {}) } };
+    new ResizeObserver(place).observe(w); addEventListener('resize', place); place(); HOST.full = on => { run('win', { what: on ? 'full' : 'unfull' }).catch(() => {}); place() };
     /* the web view missed the window's new size: it is told again */
     let fits = 0; event.listen('win-size', ({ payload: [x, y] }) => { const k = devicePixelRatio, off = Math.abs(innerWidth * k - x) > 3 || Math.abs(innerHeight * k - y) > 3; if (!off) fits = 0; else if (fits++ < 3) run('win_fit') });
     event.listen('win', e => { const p = e.payload; if (p == 'over') b[1].dataset.over = 1; else if (p == 'out') delete b[1].dataset.over; else document.body.toggleAttribute('data-max', p == 'max') });
@@ -1487,17 +1618,17 @@ const HOST = (() => {
     try {
       const r = await run('update_look'); u.at = Date.now(); if (!r) return upSay({ st: '' });
       upSay({ st: 'new', v: r.version, notes: r.notes }); if (m == 'auto') return upGet();
-      if (!asked && S().told.up != r.version) { S().told.up = r.version; app.save(); run('notify', { title: `Loadout ${r.version} is out`, body: 'Open Settings, Updates and data to get it.' }) }
+      if (!asked && S().told.up != r.version) { S().told.up = r.version; app.save(); run('notify', { title: `Requeue ${r.version} is out`, body: 'Open Settings, Updates and data to get it.' }) }
     } catch (e) { if (asked) upSay({ st: 'err', err: e == 'none' ? 'No version has been published yet' : navigator.onLine ? String(e) : 'You are offline' }) }
   }
   /* in the tray with nothing to do, a ready update goes in quietly. While the window is open it waits for the owner */
   let away = 0;
   function upTick() { if (document.hidden && !app.playing && app.up.st == 'ready' && S().ui.upd == 'auto') { away ||= Date.now(); if (Date.now() - away > 6e5) run('update_now', { quiet: true }).catch(() => {}) } else away = 0 }
   async function upStart() {
-    app.up.now = version; app.up.store = boot.store; if (boot.store) { if (S().told.now && S().told.now != version) app.toast(`Loadout is now ${version}`); S().told.now = version; return app.save() }
+    app.up.now = version; app.up.store = boot.store; if (boot.store) { S().told.now = version; return app.save() }
     const r = await run('update_ready', { auto: S().ui.upd == 'auto' }).catch(() => null);
     if (r) upSay({ st: 'ready', v: r.version, notes: r.notes });
-    if (S().told.now && S().told.now != version) app.toast(`Loadout is now ${version}`); S().told.now = version; app.save();
+    S().told.now = version; app.save();
     setTimeout(upLook, 45e3); setInterval(upLook, 6 * HOUR * 1000); setInterval(upTick, 6e4);
   }
 
@@ -1528,7 +1659,7 @@ const HOST = (() => {
     const wishPage = V.wishlist;
     V.wishlist = () => {
       const s = a.S, h = wishPage(); if (!here.includes('steam') || s.told.steamIn && !s.told.steamLate || wishState == 'ok') return h;
-      return h.replace('<div class="rows">', `<div class="conn st ask"><span class="mt">${a.mark('steam')}</span><div><h3>${s.told.steamLate ? 'Your Steam sign-in has ended' : 'Bring your Steam wishlist'}</h3><p class="dim">Steam did not share it. Sign in on Steam's own page, and Loadout reads your wishlist and every game you own. It never sees your password.</p></div>${a.busy.steamIn ? '<i class="spin" role="status" aria-label="Working"></i>' : '<button class="btn hot" data-a="steamin">Sign in to Steam</button>'}</div><div class="rows">`);
+      return h.replace('<div class="rows">', `<div class="conn st ask"><span class="mt">${a.mark('steam')}</span><div><h3>${s.told.steamLate ? 'Your Steam sign-in has ended' : 'Bring your Steam wishlist'}</h3><p class="dim">Steam did not share it. Sign in on Steam's own page, and Requeue reads your wishlist and every game you own. It never sees your password.</p></div>${a.busy.steamIn ? '<i class="spin" role="status" aria-label="Working"></i>' : '<button class="btn hot" data-a="steamin">Sign in to Steam</button>'}</div><div class="rows">`);
     };
     const wait = b => a.discPage(b, shopState == 'offline' ? a.empty('Steam did not answer', 'Check your connection. Your library works without it.', '<button class="btn hot" data-a="again">Try again</button>') : waiting('shop', 'Reading the stores', 'Prices and new games arrive in a moment. You can leave this page, it goes on.'));
     /* once something shows, one line says how much is still to come */
@@ -1553,14 +1684,14 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
         return `<div class="conn st lcard" data-key="l-${k}"><div class="lct"><span class="mt">${a.mark(k)}</span><div class="lcn"><h3>${a.SRC[k]}</h3>${k == 'steam' && account?.name ? `<small class="dim" title="${esc(account.name)}">${esc(account.name)}</small>` : ''}</div>${a.busy[k] ? '<i class="spin" role="status" aria-label="Working"></i>' : a.sw('conn', on, `Bring games from ${a.SRC[k]}`, k)}</div><p class="${how}">${how == 'ok' ? ic('check') : ''}<span>${t}</span></p>${need(k) && !sign.fail(k) ? `<p class="dim">Sign in to add ${a.GAIN[k][0].toLowerCase() + a.GAIN[k].slice(1)}.</p>` : ''}${k == 'xbox' && on && GONE && xbNew(GONE).length ? `<button class="lnk" data-a="saves" data-id="xbox">${a.games(xbNew(GONE).length)} you played, not in your library</button>` : ''}${acts ? `<div class="lca">${acts}</div>` : ''}</div>` };
       const step = a.why;
       const seen = a.LAUNCH.filter(k => here.includes(k) || a.S.conn[k] || a.busy[k]), none = a.LAUNCH.filter(k => !seen.includes(k));
-      return a.setPage('connections', `${a.localCard()}<section class="lch"><div class="head"><h2>Launchers on this PC</h2>${seen.some(k => a.S.conn[k]) ? '<button class="btn flat" data-a="linkall">Read all again</button>' : ''}</div>${seen.some(need) ? '<p class="sub">Sign in opens the store’s own page in a window here, and it closes when you are in. Loadout never sees your password.</p>' : ''}${seen.length ? `<div class="lcg">${seen.map(row).join('')}</div>` : '<p class="sub">No launcher was found. When you install one, read the drives again from Storage.</p>'}
+      return a.setPage('connections', `${a.localCard()}<section class="lch"><div class="head"><h2>Launchers on this PC</h2>${seen.some(k => a.S.conn[k]) ? '<button class="btn flat" data-a="linkall">Read all again</button>' : ''}</div>${seen.some(need) ? '<p class="sub">Sign in opens the store’s own page in a window here, and it closes when you are in. Requeue never sees your password.</p>' : ''}${seen.length ? `<div class="lcg">${seen.map(row).join('')}</div>` : '<p class="sub">No launcher was found. When you install one, read the drives again from Storage.</p>'}
  ${none.length ? `<h2 class="gap">Not on this PC</h2><div class="nol">${none.map(k => `<span>${a.mark(k)}${a.SRC[k]}</span>`).join('')}</div>` : ''}
  <h2 class="gap">Another library</h2>${a.pnLine()}
  <h2 class="gap">Subscription</h2><div class="conn st"><span class="mt">${a.mark('xbox')}</span><div><h3>Game Pass</h3><p class="dim">The PC catalogue, what leaves soon, and your renewal date.</p></div>${a.sw('conn', a.S.conn.pass, 'Game Pass subscription', 'pass')}</div></section>
- <div class="two"><section>${a.watched()}</section><section class="stack">${step('Where the facts come from', [['The launcher on this PC', 'What is installed, where, how big, and how it starts'], ['Steam’s store', 'Covers, descriptions, genres, prices for your country and PC requirements'], ['Your own image or video', 'Always wins when you set one']])}${step('How achievements are read', [['Steam games', 'From the files Steam keeps on this PC. You cannot edit them.'], ['Local games', 'Names from Steam’s list. What you unlocked comes from the game’s own file, and you tick it only when there is none.'], ['Epic, GOG, EA, Ubisoft and Xbox', 'Sign in once on the store’s own page. Loadout never sees the password.'], ['Battle.net, Rockstar and Riot', 'Not yet.']])}</section></div>`);
+ <div class="two"><section>${a.watched()}</section><section class="stack">${step('Where the facts come from', [['The launcher on this PC', 'What is installed, where, how big, and how it starts'], ['Steam’s store', 'Covers, descriptions, genres, prices for your country and PC requirements'], ['Your own image or video', 'Always wins when you set one']])}${step('How achievements are read', [['Steam games', 'From the files Steam keeps on this PC. You cannot edit them.'], ['Local games', 'Names from Steam’s list. What you unlocked comes from the game’s own file, and you tick it only when there is none.'], ['Epic, GOG, EA, Ubisoft and Xbox', 'Sign in once on the store’s own page. Requeue never sees the password.'], ['Battle.net, Rockstar and Riot', 'Not yet.']])}</section></div>`);
     };
-    HOST.dataRows = () => `${a.gapRow()}${a.line('file', 'Export your library', 'Games, ratings, notes and collections, as text', '<button class="btn" data-a="copy">Copy</button>')}${a.line('flag', 'Something missing or wrong?', 'Saves what Loadout sees on this PC. It stays here until you send it', '<button class="btn" data-a="report">Save a report</button>')}${a.line('bin', 'Start over', 'Clears Loadout. Your games stay on the PC', '<button class="btn" data-a="reset">Start over</button>')}`;
-    D.reset = () => `<h2>Clear everything in Loadout?</h2><p class="dim">Your ratings, notes, collections and local games are removed from Loadout. The games themselves are not touched. This cannot be undone.</p>`;
+    HOST.dataRows = () => `${a.gapRow()}${a.NW.moveRow()}${a.line('file', 'Export your library', 'Games, ratings, notes and collections, as text', '<button class="btn" data-a="copy">Copy</button>')}${a.line('flag', 'Something missing or wrong?', 'Saves what Requeue sees on this PC. It stays here until you send it', '<button class="btn" data-a="report">Save a report</button>')}${a.line('bin', 'Start over', 'Clears Requeue. Your games stay on the PC', '<button class="btn" data-a="reset">Start over</button>')}`;
+    D.reset = () => `<h2>Clear everything in Requeue?</h2><p class="dim">Your ratings, notes, collections and local games are removed from Requeue. The games themselves are not touched. This cannot be undone.</p>`;
     D.scan = () => `<h2>Add games</h2><div class="ways w3"><button type="button" data-a="add1"><span class="med">${ic('file')}</span><span><strong>One game</strong><small>Pick its program, its shortcut or its setup file</small></span></button><button type="button" data-a="addf"><span class="med">${ic('folder')}</span><span><strong>A whole folder</strong><small>Every folder inside is matched to a game by its name</small></span></button><button type="button" data-a="saves"><span class="med">${ic('down')}</span><span><strong>From its saves</strong><small>Games you played here, even if they are gone</small></span></button><button type="button" data-a="oldadd"><span class="med">${ic('clock')}</span><span><strong>One you no longer have</strong><small>From a console, a disc or an old account</small></span></button></div>${a.pnLine()}<p class="dim">Games from the launchers you connected appear without this.</p>`;
 
     /* actions that touch the computer */
@@ -1568,7 +1699,7 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
     Object.assign(A, {
       async play(d) {
         const g = a.game(d.id), p = a.playing; if (p) return a.toast(p.id == g.id ? `${g.t} is already running` : `Close ${a.game(p.id)?.t} first`);
-        if (!g.launch) return a.toast('Loadout does not know which file starts this game. Browse for it on its page.');
+        if (!g.launch) return a.toast('Requeue does not know which file starts this game. Browse for it on its page.');
         try { await run('launch', { target: g.launch }); asked1 = { id: g.id, at: Date.now() }; a.toast(`Opening ${g.t}`) } catch (e) { tell(e) }
       },
       async install(d) {
@@ -1610,7 +1741,7 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
       unwish(d) { const w = a.S.wish.find(w => w.id == d.id); unwish0(d); if (inStep()) wishTo(d.id, 0); else if (w?.steam) (a.S.told.unwish ??= []).push(d.id); a.save() },
       wsend() { failed.clear(); sendWish() }, wold() { const l = onlyHere(); a.S.told.wkeep = 1; l.forEach(w => wishTo(w.id, 1)); a.render(1) }, wkeep() { a.S.told.wkeep = 1; a.save(); a.render(1) },
       wsync() { wsync0(); if (!a.S.ui.wsync) a.S.wq = {}; a.save(); a.render(1) },
-      claim(d) { const g = more[d.id]; if (g) { a.S.shop[d.id] = { ...g, offer: 0 } } claim0(d) },
+      claim(d) { const g = more[d.id]; if (g) { a.S.shop[d.id] = { ...g, offer: 0 } } claim0(d); freeMix(); a.render(1) },
       watch(d) { unwatch(d); targets() },
       async login() { try { atLogin = await run('at_login', { on: !atLogin }) } catch (e) { tell(e) } a.render(1) },
       async report() { try { a.toast('Saved ' + await run('report_here')) } catch (e) { tell(e) } },
@@ -1623,6 +1754,13 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
     addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => e.preventDefault());
     frame(); begin();
   }
+  /* what is new shows once, when the window is in front and nothing else is open. A version with nothing to show gets one line */
+  let greeting = 0;
+  function greet(was) {
+    greeting = 1; let n = 0;
+    const show = () => { if (document.hidden || app.dlg.open || app.playing || document.getElementById('splash')) return ++n < 2400 ? setTimeout(show, 1500) : void 0; greeting = 0; if (!app.NW.news(was)) app.toast(`Requeue ${boot.version} is here`, () => app.go('updates'), 'See what is new') };
+    setTimeout(show, 900);
+  }
   async function begin() {
     upStart(); widget();
     drives(boot.drives); app.save(); if (boot.playing) started(boot.playing);
@@ -1631,34 +1769,49 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
     /* an earlier version called a game in progress when its folder was only opened once, or when it was a setup file */
     if (!S().told.real) { S().told.real = 1; for (const g of S().games) if (/playing|paused/.test(g.stat) && !app.played(g) && (g.last || g.inst == 'setup')) g.stat = 'new'; app.save() }
     /* after an update, one line that leads to what is new */
-    if (S().told.ver != boot.version) { const old = S().told.ver || S().hi; S().told.ver = boot.version; app.save(); if (old) app.toast(`Loadout ${boot.version} is here`, () => app.go('updates'), 'See what is new') }
+    if (S().told.ver != boot.version) { const old = S().told.ver || S().hi; S().told.ver = boot.version; app.save(); if (old) greet(typeof old == 'string' ? old : '0') }
+    if (S().hi && S().ui.tv?.first && !document.hidden) app.TV.show();
     /* the interface shows first, from what was saved, and the news follows */
     await sleep(600);
     /* the stores are read while this PC is, so Discover does not wait for the drives */
     let gamesRead; const shops = refresh(new Promise(ok => gamesRead = ok)).catch(() => {});
     const put = await setups().catch(() => 0);
+    app.TWN.begin();
     if (put && !S().told.setups) { S().told.setups = 1; app.save(); app.toast(`${put} setup${put == 1 ? ' now opens' : 's now open'} the right setup file`) }
     if (S().hi) { reading = 1; await during('pc', 'Your launchers', 'New games, and what is installed now', () => reread(connected())).catch(() => {}); reading = null }
-    playnite.ask().catch(() => {});
+    const pnAsk = () => greeting || app.dk?.[0] == 'fresh' && app.dlg.open ? setTimeout(pnAsk, 2000) : playnite.ask().catch(() => {}); pnAsk();
     for (const f of S().folders) { f.drive ||= driveOf(f.path)?.id; if (app.drv(f.drive)?.on) await lookIn(f.path).catch(() => {}) }
-    rightKinds(); await setups().catch(() => {}); gamesRead(); await shops; draw(); await memory().catch(() => {}); series().catch(() => {}); storesDaily().catch(() => {});
-    const plugs = async () => { if (document.hidden) return; const r = drives(await run('drives')); if (r.changed) { app.save(); draw(0) } if (r.back) check(0) };
+    rightKinds(); await setups().catch(() => {}); gamesRead(); await shops; draw(); await memory().catch(() => {}); series().catch(() => {}); storesDaily().catch(() => {}); longNow();
+    const plugs = async () => { if (document.hidden) return; const r = drives(await run('drives')); if (r.changed) { app.save(); draw(0) } if (r.back) { check(0); r.on.forEach(d => app.cameBack(d)) } };
     setInterval(plugs, 2e4); document.addEventListener('visibilitychange', plugs);
     /* a PC that slept through the hour looks as soon as the window is back */
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() > freeAt) freeAgain(0) });
-    setInterval(() => refresh().then(memory).then(series).then(storesDaily).catch(() => {}), 3 * HOUR * 1000 + 6e4);
+    setInterval(() => refresh().then(memory).then(series).then(storesDaily).then(longNow).catch(() => {}), 3 * HOUR * 1000 + 6e4);
     setInterval(async () => { if (document.hidden) return; const c = await run('accent'); if (c && c != HOST.accent) { HOST.accent = S().ui.acc.win = c; app.tintAll(); draw(0) } }, 6e4);
     let was = Date.now(); addEventListener('focus', () => { if (Date.now() - was > 6e4 && !app.playing) { was = Date.now(); reread(connected()).catch(() => {}) } });
+    /* a game that was installed while Requeue sat in the background has to be known before it can be noticed */
+    setInterval(() => document.hidden && !app.playing && reread(connected()).catch(() => {}), 6e5);
     const pay = () => { const r = S().sub && S().conn.pass && S().sub.remind ? app.renewal() : null, k = r && r.n.toDateString(); if (r && r.left <= S().sub.remind && S().told.sub != k) { S().told.sub = k; app.save(); run('notify', { title: 'Game Pass', body: `${S().sub.auto ? 'Renews' : 'Ends'} ${app.renewText(r)}${S().sub.price ? ', ' + S().sub.price : ''}.` }) } }; pay(); setInterval(pay, HOUR * 1000);
   }
 
   return {
+    os: () => boot.pc.os, canSay: () => boot.say, say: m => run('say', { said: m }),
+    moveOut: (name, text) => run('move_out', { name, text: JSON.stringify(text) }), moveIn: () => run('move_in'), drivesNow: () => boot.drives,
+    span: g => { const k = keyOf(g); return long(/^s\d+$/.test(k) ? k : g.app0 || '') },
+    health, readAgain, notify: (title, body) => run('notify', { title, body }).catch(() => {}), unlockedAt: g => g.ul || null,
+    /* one library on two PCs: the folder, and this PC's own last page, which says what changed here since */
+    pcName: () => boot.name, twin: {
+      pick: () => run('pick_folder'), read: dir => run('twin_read', { dir }), write: (dir, id, text) => run('twin_write', { dir, id, text }), keep: d => facts.keep('_twin', d), took: () => { targets(); later() },
+      kept(pc, l) { if (kept._twin?.pc == pc) return kept._twin; for (const t of l) try { const d = JSON.parse(t); if (d.pc == pc && d.g) return d } catch {} return null },
+    },
+    /* the library of the other PC takes this one's place. Nothing is saved from here after that, and the app starts again with it */
+    async moveHere(s, past) { clearTimeout(saveT); saveT = 0; shut = 1; try { await run('move_here', { state: JSON.stringify(s) }) } catch (e) { shut = 0; throw e } for (const k of ['_xb', '_none', '_series', '_twin']) await facts.keep(k, undefined); await facts.keep('_past', past && typeof past == 'object' ? past : undefined); await sleep(300); location.reload() },
     state: null, accent: null, here, known, pc: null, money, moved: () => moved(), lookup, chosen: g => remember(g), again: (id, p) => again(id, p).catch(e => app.toast(String(e))), watching: () => targets(), rescan: () => reread(connected()).catch(() => {}),
     itch: () => ITCH, playnite, best, needing, snap: g => g.snap || '', tags: g => { const a = ART[keyOf(g)]?.[6] || ART[g.app0]?.[6]; return a?.t?.length ? a : null }, firstYear: g => { const a = ART[keyOf(g)]?.[6]?.y || ART[g.app0]?.[6]?.y || 0, b = born.get(keyOf(g)) || 0; return a && b ? Math.min(a, b) : a || b }, widgetPlace: spot => run('widget_place', { spot }).catch(e => app.toast(String(e))), atLogin: () => atLogin, sets: () => [...groups.values()], setsBusy: () => serBusy ? serAt || { n: 0, of: 0, t: '' } : serFor != serHow() && serHow() > 1 && !groups.size && !kept._series ? { n: 0, of: 0, t: '', wait: 1 } : null, jobs: () => [...jobs.values()], link: (g, s) => OFFER[g.id]?.[s]?.url || OFFER[keyOf(g)]?.[s]?.url || (g.url && (g.shop == s || !g.shop && s == (g.pid ? 'xbox' : 'epic')) ? g.url : ''), guides, stuck, askStuck, stuckMore, stuckAsking, stuckAsked, elsewhere: g => OTHER[g.id]?.l || [], low: g => LOWS[g.id] || LOWS[keyOf(g)] || 0, priceNote, shopsChanged: () => others3().catch(() => {}), dealKey: async v => { await run('deals_key', { key: v }); dealt = {}; if (v) dealShops().catch(() => {}); else for (const k in LOWS) delete LOWS[k] }, facePic, sign, keepPicture: async (n, b) => { const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); const to = await run('picture_keep', { name: n, data: btoa(t) }); app.YEAR.note('Saved in your Pictures folder'); run('open_folder', { path: to }).catch(() => {}) }, wishSync, onSteam: id => !!(inStep() && steamId(id)), pic, noPic, logo, trailer, stream, own: g => own(g), extra: id => live() ? extra(id) : undefined, prices, driveOf, freeWhen, noAch, achLine, passNote, search, others, stills, leftover, kept: id => BK.games[id] || [], hasSave, keptIn: () => BK.folder, backup: bkMany, restore: bkBack, past: () => kept._past, told, connect, addSure, remove, startNote, login, attach, save: s => { keep(s); serSoon() }, upMode: () => run('update_ready', { auto: S().ui.upd == 'auto' }).then(() => { if (S().ui.upd == 'auto' && app.up.st == 'new') upGet() }, () => {}),
     /* starting over also signs out everywhere, and lets go of what the accounts and the past gave */
     restart(was) {
       if (was?.told?.steamIn) run('steam_forget').catch(() => {}); for (const k of WITH) if (was?.told?.in?.[k]) run('store_forget', { store: k }).catch(() => {});
-      run('deals_key', { key: '' }).then(() => app.itad.on = 0).catch(() => {}); for (const k of ['_past', '_xb', '_none', '_series']) facts.keep(k, undefined); GONE = null; for (const k in LOWS) delete LOWS[k];
+      run('deals_key', { key: '' }).then(() => app.itad.on = 0).catch(() => {}); for (const k of ['_past', '_xb', '_none', '_series', '_twin']) facts.keep(k, undefined); GONE = null; for (const k in LOWS) delete LOWS[k];
       drives(boot.drives); app.save(); targets(); app.A.hello() },
     /* reads the PC and what was saved, then the interface can start */
     async start() {
@@ -1671,7 +1824,7 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
       const p = boot.pc; tagName = Object.fromEntries(boot.tags); version = boot.version; isHere(boot.here);
       this.state = boot.state ? JSON.parse(boot.state) : null; if (this.state?.fx?.rates) Object.assign(FX, this.state.fx); this.accent = boot.accent;
       this.pc = { cpu: [p.cpu.replace(/\((R|TM)\)/gi, '').replace(/ (CPU )?@.*| \d+-Core Processor| Processor|\d+th Gen /g, '').trim() || 'Unknown processor', SCORE.cpu(p.cpu)], gpu: [p.gpu.replace(/\((R|TM)\)/gi, '').trim() || 'Unknown graphics card', SCORE.gpu(p.gpu)], vram: p.vram, ram: p.ram, scr: boot.screen, scrs: boot.screens };
-      for (const [k, f] of await facts.all()) { if (k[0] == '_') { kept[k] = f; continue } if (f.info) INFO[k] = f.info; if (f.info && f.info.length < 16) f.at = 0; if (f.ach) ACH[k] = f.ach; if (f.req !== undefined) REQ[k] = f.req; if (f.art) ART[k] = f.art; seen[k] = f.at; listed[k] = f.lat }
+      for (const [k, f] of await facts.all()) { if (k[0] == '_') { kept[k] = f; if (k == '_long') for (const i in f) if (f[i].l) LEN[i] = Math.round(f[i].l[1]); continue } if (f.info) INFO[k] = f.info; if (f.info && f.info.length < 16) f.at = 0; if (f.ach) ACH[k] = f.ach; if (f.req !== undefined) REQ[k] = f.req; if (f.art) ART[k] = f.art; seen[k] = f.at; listed[k] = f.lat }
     },
   };
 })();
@@ -1682,9 +1835,9 @@ return ['ok', `${a.games(n)}${l.n != null ? `, ${l.n} installed` : ''}${si ? `. 
     await HOST.start();
     if (sessionStorage.getItem('loadout-open') || !(HOST.state?.ui?.splash ?? 1)) document.getElementById('splash')?.remove();
     sessionStorage.setItem('loadout-open', 1);
-    for (const f of ['gem.js', 'widget-view.js', 'series.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'playnite.js', 'story.js', 'start.js', 'whatif.js', 'mood.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s) });
+    for (const f of ['room.js', 'tv.js', 'gem.js', 'widget-view.js', 'series.js', 'sound.js', 'cards.js', 'wrap.js', 'wrap2.js', 'tips.js', 'stuck.js', 'playnite.js', 'story.js', 'start.js', 'fresh.js', 'whatif.js', 'mood.js', 'look.js', 'daily.js', 'keep.js', 'twin.js', 'pad.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s) });
   } catch (e) {
     document.getElementById('splash')?.remove();
-    const p = document.createElement('p'); p.style.cssText = 'padding:40px;font:16px sans-serif'; p.textContent = 'Loadout could not start: ' + (e?.message || e); document.body.append(p);
+    const p = document.createElement('p'); p.style.cssText = 'padding:40px;font:16px sans-serif'; p.textContent = 'Requeue could not start: ' + (e?.message || e); document.body.append(p);
   }
 })();

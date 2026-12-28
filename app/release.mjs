@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url)), REPO = 'AhmedAbaza25/loadout-releases';
 /* the app asks for its own copy of the file, so that updates and new downloads are counted apart */
-const update = (version, name) => `https://github.com/${REPO}/releases/download/v${version}/${name.replace(/^Loadout(-setup)?\./, 'Loadout-update.')}`;
+const update = (version, name) => `https://github.com/${REPO}/releases/download/v${version}/${name.replace(/^Requeue(-setup)?\./, 'Requeue-update.')}`;
 const raw = pub => pub.export({ format: 'der', type: 'spki' }).subarray(-32), b64 = (...a) => Buffer.concat(a.map(x => Buffer.from(x))).toString('base64');
 const idOf = pub => createHash('sha256').update(raw(pub)).digest().subarray(0, 8);
 
@@ -31,7 +31,7 @@ const line = pub => b64('Ed', idOf(pub), raw(pub));
 function signature(key, bytes, version) {
   const id = idOf(createPublicKey(key)), comment = `version:${version}`;
   const s = ed(null, createHash('blake2b512').update(bytes).digest(), key);
-  return `untrusted comment: Loadout\n${b64('ED', id, s)}\ntrusted comment: ${comment}\n${b64(ed(null, Buffer.concat([s, Buffer.from(comment)]), key))}\n`;
+  return `untrusted comment: Requeue\n${b64('ED', id, s)}\ntrusted comment: ${comment}\n${b64(ed(null, Buffer.concat([s, Buffer.from(comment)]), key))}\n`;
 }
 
 const [, , what, ...a] = process.argv;
@@ -39,7 +39,7 @@ if (what === 'key') {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   await mkdir(a[0], { recursive: true, mode: 0o700 });
   await writeFile(join(a[0], 'loadout-update.key'), privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600, flag: 'wx' });
-  await writeFile(join(a[0], 'update.pub'), `untrusted comment: Loadout\n${line(publicKey)}\n`, { flag: 'wx' });
+  await writeFile(join(a[0], 'update.pub'), `untrusted comment: Requeue\n${line(publicKey)}\n`, { flag: 'wx' });
 } else if (what === 'sign') {
   process.stdout.write(signature(await read(a[0]), await readFile(a[1]), a[2]));
 } else if (what === 'check') {
@@ -50,9 +50,9 @@ if (what === 'key') {
   const list = JSON.parse(await readFile(notes, 'utf8')), date = new Date().toISOString().slice(0, 10);
   await mkdir(to, { recursive: true });
   const put = async (file, name) => { const b = await readFile(file); await copyFile(file, join(to, name)); return { url: update(version, name), signature: signature(from, b, version), sum: createHash('sha256').update(b).digest('hex') } };
-  const windows = await put(exe, 'Loadout-setup.exe'), linux = image ? await put(image, 'Loadout.AppImage') : undefined;
+  const windows = await put(exe, 'Requeue-setup.exe'), linux = image ? await put(image, 'Requeue.AppImage') : undefined;
   await writeFile(join(to, 'latest.json'), JSON.stringify({ version, date, notes: list, windows, linux }, null, 1) + '\n');
-  const files = Object.fromEntries([['Loadout-setup.exe', windows.sum], ...linux ? [['Loadout.AppImage', linux.sum]] : []]);
+  const files = Object.fromEntries([['Requeue-setup.exe', windows.sum], ...linux ? [['Requeue.AppImage', linux.sum]] : []]);
   await writeFile(join(to, 'release.json'), JSON.stringify({ version, notes: list, files }, null, 1) + '\n');
   await mkdir(join(to, '.github/workflows'), { recursive: true });
   await copyFile(join(here, 'releases-workflow.yml'), join(to, '.github/workflows/release.yml'));
@@ -70,15 +70,15 @@ if (what === 'key') {
     git('push', '-q', 'origin', 'HEAD:main');
   };
   const there = async () => {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/v${version}`, { headers: { 'user-agent': 'Loadout-release' } });
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/v${version}`, { headers: { 'user-agent': 'Requeue-release' } });
     const has = r.ok ? (await r.json()).assets : [];
     return Object.entries(files).every(([name, sum]) => [name, update(version, name).split('/').pop()].every(n => has.some(x => x.name === n && x.digest === `sha256:${sum}`)));
   };
   /* latest.json names a file of the release, so it is pushed only when that file is there */
-  push(['release.json', '.github', ...Object.keys(files)], `Loadout ${version}`);
+  push(['release.json', '.github', ...Object.keys(files)], `Requeue ${version}`);
   let ok = false;
   for (let i = 0; i < 30 && !(ok = await there()); i++) await new Promise(r => setTimeout(r, 10000));
   if (!ok) { console.error(`The release v${version} is not there with these files. latest.json was not pushed: look at the Actions tab of ${REPO}.`); process.exit(1) }
-  push(['.'], `Loadout ${version}: the download page and the update feed`);
-  console.log(`Loadout ${version} is published`);
+  push(['.'], `Requeue ${version}: the download page and the update feed`);
+  console.log(`Requeue ${version} is published`);
 } else { console.error('key, sign, check, lay or publish'); process.exit(1) }

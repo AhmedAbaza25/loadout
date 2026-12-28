@@ -75,9 +75,15 @@ ${StrLoc}
 !define WEBVIEW2INSTALLERPATH "{{webview2_installer_path}}"
 !define MINIMUMWEBVIEW2VERSION "{{minimum_webview2_version}}"
 !define WINDOWSUNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall"
-!define UNINSTKEY "${WINDOWSUNINSTKEY}\${PRODUCTNAME}"
-!define MANUKEY "Software\${MANUFACTURER}"
-!define MANUPRODUCTKEY "${MANUKEY}\${PRODUCTNAME}"
+; The app was called Loadout until 0.3.17. Its keys keep that name for good, or an update would not find the
+; copy that is here and Windows would list two apps. People only see DisplayName, which is the new name
+!define OLDNAME "Loadout"
+!define UNINSTKEY "${WINDOWSUNINSTKEY}\${OLDNAME}"
+!define MANUKEY "Software\${OLDNAME}"
+!define MANUPRODUCTKEY "${MANUKEY}\${OLDNAME}"
+!define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define APPROVEDKEY "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+!define PINS "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
 !define UNINSTALLERSIGNCOMMAND "{{uninstaller_sign_cmd}}"
 !define ESTIMATEDSIZE "{{estimated_size}}"
 !define STARTMENUFOLDER "{{start_menu_folder}}"
@@ -130,6 +136,35 @@ Var VersionCompareResult
 !include "process.nsh"
 !include "shell.nsh"
 
+; A shortcut to this app under its old name gets the new one. One that leads somewhere else is not touched.
+; Its target can be the older program name too, and that is put right after this
+!macro NewName folder
+  StrCpy $R1 0
+  !insertmacro IsShortcutTarget "${folder}\${OLDNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $R1
+  ${If} $R1 <> 1
+  ${AndIf} $OldMainBinaryName != ""
+    !insertmacro IsShortcutTarget "${folder}\${OLDNAME}.lnk" "$INSTDIR\$OldMainBinaryName"
+    Pop $R1
+  ${EndIf}
+  ${If} $R1 = 1
+    ${If} ${FileExists} "${folder}\${PRODUCTNAME}.lnk"
+      Delete "${folder}\${OLDNAME}.lnk"
+    ${Else}
+      Rename "${folder}\${OLDNAME}.lnk" "${folder}\${PRODUCTNAME}.lnk"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; A taskbar pin follows a renamed program. Its file keeps its name, because a renamed one is a lost pin
+!macro FollowPin name
+  !insertmacro IsShortcutTarget "${PINS}\${name}.lnk" "$INSTDIR\$OldMainBinaryName"
+  Pop $ShortcutTargetMatches
+  ${If} $ShortcutTargetMatches = 1
+    !insertmacro SetShortcutTarget "${PINS}\${name}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${EndIf}
+!macroend
+
 ; Functions built on top of the macros above
 !include "shortcuts.nsh"
 
@@ -146,7 +181,7 @@ InstallDir "${PLACEHOLDER_INSTALL_DIR}"
 VIProductVersion "${VERSIONWITHBUILD}"
 VIAddVersionKey "ProductName" "${PRODUCTNAME}"
 VIAddVersionKey "FileDescription" "${PRODUCTNAME} setup"
-VIAddVersionKey "OriginalFilename" "Loadout-setup.exe"
+VIAddVersionKey "OriginalFilename" "Requeue-setup.exe"
 VIAddVersionKey "CompanyName" "${MANUFACTURER}"
 VIAddVersionKey "LegalCopyright" "${COPYRIGHT}"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -227,7 +262,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 
-; Loadout draws its own pages: one to start, one while it works, one when it is ready.
+; Requeue draws its own pages: one to start, one while it works, one when it is ready.
 ; They live in look.nsh. There is no question about an older version: its files are replaced in place.
 !define MUI_CUSTOMFUNCTION_GUIINIT StyleWindow
 Page custom StartPage
@@ -374,7 +409,7 @@ Section Install
 
   !insertmacro Fill 1 "Getting ready"
 
-  ; The owner pressed the button, so a running Loadout is closed without another question
+  ; The owner pressed the button, so a running copy is closed without another question
   StrCpy $WasPassive $PassiveMode
   StrCpy $PassiveMode 1
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
@@ -386,7 +421,7 @@ Section Install
     !insertmacro CheckIfAppIsRunning "$INSTDIR\$OldMainBinaryName" "${PRODUCTNAME}"
   ${EndIf}
   StrCpy $PassiveMode $WasPassive
-  !insertmacro Fill 3 "Copying Loadout"
+  !insertmacro Fill 3 "Copying ${PRODUCTNAME}"
 
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
@@ -421,7 +456,7 @@ Section Install
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   {{/each}}
 
-  !insertmacro Fill 5 "Copying Loadout"
+  !insertmacro Fill 5 "Copying ${PRODUCTNAME}"
 
   ; Create uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -468,6 +503,10 @@ Section Install
 
   !insertmacro Fill 7 "Adding it to the Start menu"
 
+  ; The shortcuts that Loadout made carry the new name from here on, also on a quiet update
+  !insertmacro NewName "$SMPROGRAMS"
+  !insertmacro NewName "$DESKTOP"
+
   ; Create start menu shortcut
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
@@ -483,15 +522,27 @@ Section Install
   ; A renamed program is followed by the taskbar pin and by "start with Windows", which both keep its path
   ${If} $OldMainBinaryName != ""
   ${AndIf} $OldMainBinaryName != "${MAINBINARYNAME}.exe"
-    !insertmacro IsShortcutTarget "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${PRODUCTNAME}.lnk" "$INSTDIR\$OldMainBinaryName"
-    Pop $ShortcutTargetMatches
-    ${If} $ShortcutTargetMatches = 1
-      !insertmacro SetShortcutTarget "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    ${EndIf}
-    ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+    !insertmacro FollowPin "${OLDNAME}"
+    !insertmacro FollowPin "${PRODUCTNAME}"
+    ReadRegStr $R0 HKCU "${RUNKEY}" "${PRODUCTNAME}"
     ${If} $R0 != ""
-      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" --hidden"
+      WriteRegStr HKCU "${RUNKEY}" "${PRODUCTNAME}" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" --hidden"
     ${EndIf}
+  ${EndIf}
+
+  ; "Start with Windows" moves to the new name, and so does the choice made about it in Task Manager
+  ReadRegStr $R0 HKCU "${RUNKEY}" "${OLDNAME}"
+  ${If} $R0 != ""
+    WriteRegStr HKCU "${RUNKEY}" "${PRODUCTNAME}" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" --hidden"
+    DeleteRegValue HKCU "${RUNKEY}" "${OLDNAME}"
+    System::Alloc 64
+    Pop $R1
+    System::Call 'advapi32::RegGetValueW(p 0x80000001, w "${APPROVEDKEY}", w "${OLDNAME}", i 8, p 0, p R1, *i 64 R2) i .R3'
+    ${If} $R3 = 0
+      System::Call 'advapi32::RegSetKeyValueW(p 0x80000001, w "${APPROVEDKEY}", w "${PRODUCTNAME}", i 3, p R1, i R2)'
+      DeleteRegValue HKCU "${APPROVEDKEY}" "${OLDNAME}"
+    ${EndIf}
+    System::Free $R1
   ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTINSTALL
@@ -626,6 +677,13 @@ Section Uninstall
     ${If} $ShortcutTargetMatches = 1
       !insertmacro UnpinShortcut "$DESKTOP\${PRODUCTNAME}.lnk"
       Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+    ${EndIf}
+
+    ; A pin from before the new name kept its file name
+    !insertmacro IsShortcutTarget "${PINS}\${OLDNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    Pop $ShortcutTargetMatches
+    ${If} $ShortcutTargetMatches = 1
+      !insertmacro UnpinShortcut "${PINS}\${OLDNAME}.lnk"
     ${EndIf}
   ${EndIf}
 

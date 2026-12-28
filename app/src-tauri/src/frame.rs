@@ -5,7 +5,7 @@
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-/// A window for a store's own sign-in page. One the owner sees belongs to Loadout's window: it opens over its middle and stays above it,
+/// A window for a store's own sign-in page. One the owner sees belongs to Requeue's window: it opens over its middle and stays above it,
 /// so it is never lost behind. A page may open the small window of Google, Apple or another account to sign in with.
 pub fn sign_in(app: &AppHandle, label: &str, title: &str, url: &str, visible: bool) -> Result<WebviewWindow, String> {
     let main = app.get_webview_window("main").filter(|m| visible && m.is_visible().unwrap_or(false) && !m.is_minimized().unwrap_or(true));
@@ -23,7 +23,7 @@ pub fn sign_in(app: &AppHandle, label: &str, title: &str, url: &str, visible: bo
     let w = b.build().map_err(|e| e.to_string())?;
     if let Some((Ok(at), Ok(size), Ok(own))) = main.map(|m| (m.outer_position(), m.outer_size(), w.outer_size())) {
         let middle = |at: i32, size: u32, own: u32| at + (size as i32 - own as i32) / 2;
-        // a small Loadout window near the top must not push the title bar off the screen
+        // a small Requeue window near the top must not push the title bar off the screen
         let top = w.current_monitor().ok().flatten().map_or(0, |m| m.position().y);
         let _ = w.set_position(PhysicalPosition::new(middle(at.x, size.width, own.width), middle(at.y, size.height, own.height).max(top)));
     }
@@ -40,6 +40,9 @@ pub fn win(app: AppHandle, what: String) -> Result<(), String> {
         "max" => turn(&w),
         "close" => w.close(),
         "drag" => w.start_dragging(),
+        // TV mode covers the whole screen, taskbar too, and comes to the front again when a game closes
+        "full" => w.set_fullscreen(true).and_then(|_| w.set_focus()),
+        "unfull" => w.set_fullscreen(false),
         _ => Ok(()),
     }
     .map_err(|e| e.to_string())
@@ -157,10 +160,10 @@ mod snap {
             if COVER.load(Ordering::Relaxed) == 0 {
                 *PAGE.lock().unwrap() = Some(w);
                 let me = GetModuleHandleW(None).map(|m| m.into()).ok();
-                let class = WNDCLASSW { lpfnWndProc: Some(answer), hInstance: me.unwrap_or_default(), lpszClassName: w!("LoadoutMaximize"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
+                let class = WNDCLASSW { lpfnWndProc: Some(answer), hInstance: me.unwrap_or_default(), lpszClassName: w!("RequeueMaximize"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
                 RegisterClassW(&class);
                 let style = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
-                let Ok(c) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("LoadoutMaximize"), w!(""), style, 0, 0, 0, 0, Some(parent), None, me, None) else { return };
+                let Ok(c) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("RequeueMaximize"), w!(""), style, 0, 0, 0, 0, Some(parent), None, me, None) else { return };
                 COVER.store(c.0 as isize, Ordering::Relaxed);
             }
             follow(parent);

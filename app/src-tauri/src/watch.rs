@@ -116,7 +116,7 @@ mod programs {
 
     impl Programs {
         pub fn list(&mut self) -> Vec<Key> {
-            let kind = ProcessRefreshKind::nothing().without_tasks().with_exe(UpdateKind::OnlyIfNotSet).with_environ(UpdateKind::OnlyIfNotSet);
+            let kind = ProcessRefreshKind::nothing().without_tasks().with_exe(UpdateKind::OnlyIfNotSet).with_cmd(UpdateKind::OnlyIfNotSet).with_environ(UpdateKind::OnlyIfNotSet);
             self.0.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
             self.0.processes().iter().map(|(id, p)| (id.as_u32(), p.start_time())).collect()
         }
@@ -126,11 +126,23 @@ mod programs {
         }
 
         pub fn exe(&self, k: &Key) -> Option<String> {
-            Some(self.get(k)?.exe()?.to_string_lossy().into_owned())
+            let p = self.get(k)?;
+            let exe = p.exe()?;
+            // a Windows game runs as Wine, and its own file is the first word of the command
+            if exe.file_name()?.to_string_lossy().starts_with("wine") {
+                let word = p.cmd().first()?.to_string_lossy();
+                let prefix = self.said(k, "WINEPREFIX=").or_else(|| Some(format!("{}/.wine", std::env::var("HOME").ok()?)))?;
+                return crate::wine::real(&word, &prefix);
+            }
+            Some(exe.to_string_lossy().into_owned())
+        }
+
+        fn said(&self, k: &Key, name: &str) -> Option<String> {
+            self.get(k)?.environ().iter().find_map(|e| Some(e.to_str()?.strip_prefix(name)?.to_string()))
         }
 
         pub fn steam(&self, k: &Key) -> Option<String> {
-            self.get(k)?.environ().iter().find_map(|e| Some(e.to_str()?.strip_prefix("SteamAppId=")?.to_string()))
+            self.said(k, "SteamAppId=")
         }
     }
 }
@@ -248,5 +260,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// `WINGAME=/path/to/a/program.exe cargo test a_real_wine_program -- --ignored`, with Wine and a screen
+    #[test]
+    #[ignore]
+    #[cfg(not(windows))]
+    fn a_real_wine_program() {
+        let p = std::path::PathBuf::from(std::env::var("WINGAME").unwrap());
+        let mut c = crate::wine::command(&p).unwrap().current_dir(p.parent().unwrap()).spawn().unwrap();
+        let mut all = programs::Programs::default();
+        let seen = (0..40).any(|_| {
+            std::thread::sleep(Duration::from_millis(500));
+            all.list().iter().filter_map(|k| all.exe(k)).any(|e| e.eq_ignore_ascii_case(&p.to_string_lossy()))
+        });
+        let _ = c.kill();
+        assert!(seen);
     }
 }

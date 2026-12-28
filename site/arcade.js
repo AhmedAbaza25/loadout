@@ -1,4 +1,4 @@
-/* The arcade machine of the last section can be played: the stick and the four buttons move, and a round is short. Gear falls, the pack catches it, and three pieces make a loadout.
+/* The arcade machine of the last section can be played: the stick and the four buttons move, and a round is short. Gear falls, the pack catches it, and three pieces fill it.
    The stick and the buttons are pictures cut from the same scene (make/arcade). The game is drawn in the dots of that scene, in one colour, like an old handheld. */
 {
 const box = document.querySelector('#arcade'), $ = q => box.querySelector(q), stick = $('.stick'), keys = [...box.querySelectorAll('.bt')], coin = $('.coin'), cv = $('.game'), c = cv.getContext('2d'), title = $('h2'), ask = $('.ask'), say = $('[role=status]');
@@ -18,7 +18,7 @@ let W = 0, H = 0, on = false, raf = 0, last = 0, idle = 0, over = 0, x = 0, y = 
 const words = (a, b, k) => { title.textContent = a; ask.textContent = b; coin.textContent = k };
 const push = d => { if (d == dir) return; dir = d; if (d) stick.dataset.to = d; else delete stick.dataset.to; if (d) idle = 0 };
 const start = () => { if (on) return; const u = box.clientWidth / (matchMedia('(max-width:640px)').matches ? 240 : 480); W = cv.width = Math.round(cv.clientWidth / u); H = cv.height = Math.round(cv.clientHeight / u); on = true; over = idle = vy = 0; wait = .25; drops = []; bag = []; dust = []; x = W / 2; y = 0; box.classList.remove('won'); box.classList.add('playing'); coin.textContent = `Catch ${NEED}`; say.textContent = `Move with the stick or the arrow keys, jump with a button, and catch ${NEED} pieces of gear. Escape ends the round.`; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame) };
-const end = won => { on = false; cancelAnimationFrame(raf); box.classList.remove('playing'); box.classList.toggle('won', won); if (won) { words('Loadout ready', 'Now take it to your PC, for free', 'Play again'); say.textContent = 'You caught ' + bag.join(', ') + '. Your loadout is ready.' } else { words('Grab your loadout', 'Free for Windows 10 and 11', 'Press to play'); say.textContent = '' } };
+const end = won => { on = false; cancelAnimationFrame(raf); box.classList.remove('playing'); box.classList.toggle('won', won); if (won) { words('Pack ready', 'Now take it to your PC, for free', 'Play again'); say.textContent = 'You caught ' + bag.join(', ') + '. Your pack is ready.' } else { words('Ready to requeue?', 'Free for Windows 10 and 11', 'Press to play'); say.textContent = '' } };
 const jump = () => { idle = 0; if (on && !y) vy = 92 };
 
 function frame(t) {
@@ -33,7 +33,7 @@ function frame(t) {
   }
   dust = dust.filter(d => { d.x += d.a * dt; d.y += d.b * dt; return (d.l -= dt) > 0 });
   c.clearRect(0, 0, W, H);
-  /* three places on top: what is caught fills them. They blink when the loadout is full */
+  /* three places on top: what is caught fills them. They blink when the pack is full */
   for (let i = 0; i < NEED; i++) { const a = Math.round(W / 2 - 30 + i * 21), full = bag[i], off = over && over * 6 % 2 < 1; c.fillStyle = full && !off ? INK : DIM; c.fillRect(a, 4, 18, 1); c.fillRect(a, 21, 18, 1); c.fillRect(a, 5, 1, 16); c.fillRect(a + 17, 5, 1, 16); if (full && !off) put(GEAR[full], a + 3, 7) }
   /* gear that nobody catches goes behind the floor */
   for (const d of drops) put(GEAR[d.k], d.x, d.y); c.clearRect(0, H - FLOOR, W, FLOOR);

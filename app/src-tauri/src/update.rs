@@ -1,4 +1,4 @@
-//! New versions of Loadout, from the one place where the owner puts them.
+//! New versions of Requeue, from the one place where the owner puts them.
 //! `latest.json` there names the newest version, its file and the file's signature. A file runs only when it was signed
 //! with the owner's private key, which is not in this repository. The public half below can check a file and not make one.
 
@@ -127,12 +127,12 @@ pub fn get(data: &Path, r: &Release, mut at: impl FnMut(u64, u64)) -> Result<Rea
         at(bytes.len() as u64, all);
     }
     if !genuine(&bytes, &f.signature, &r.version, KEY) {
-        return Err("The file is not signed by Loadout, so it was thrown away".into());
+        return Err("The file is not signed by Requeue, so it was thrown away".into());
     }
     let d = dir(data);
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-    let name = if cfg!(windows) { format!("Loadout-{}-setup.exe", r.version) } else { format!("Loadout-{}.AppImage", r.version) };
+    let name = if cfg!(windows) { format!("Requeue-{}-setup.exe", r.version) } else { format!("Requeue-{}.AppImage", r.version) };
     std::fs::write(d.join(&name), &bytes).map_err(|e| e.to_string())?;
     let out = Ready { version: r.version.clone(), notes: r.notes.clone(), file: name, signature: f.signature.clone() };
     std::fs::write(d.join("ready.json"), serde_json::to_string(&out).unwrap_or_default()).map_err(|e| e.to_string())?;
@@ -159,7 +159,7 @@ pub fn apply(data: &Path, back: bool, quiet: bool) -> Result<(), String> {
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = quiet;
-        let me = PathBuf::from(std::env::var_os("APPIMAGE").ok_or("Loadout was installed by your system, so update it there")?);
+        let me = PathBuf::from(std::env::var_os("APPIMAGE").ok_or("Requeue was installed by your system, so update it there")?);
         let new = me.with_extension("new");
         std::fs::write(&new, &bytes).map_err(|e| e.to_string())?;
         std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;

@@ -1,4 +1,4 @@
-//! Copies of the owner's saves, in plain folders that open without Loadout: `<folder>/<game>/<day and time>/`.
+//! Copies of the owner's saves, in plain folders that open without Requeue: `<folder>/<game>/<day and time>/`.
 //! A save place is written down as `<winDocuments>/My Games/X`, not as a full path, so a copy also fits another PC,
 //! and nothing outside the usual save places is ever written. A save is never deleted, only copied over.
 

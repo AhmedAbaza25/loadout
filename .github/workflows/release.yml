@@ -32,4 +32,6 @@ jobs:
           jq -r '.files | to_entries[] | "\(.value)  \(.key)"' ../facts.json | sha256sum -c -
           jq -r '.notes[] | "- " + .' ../facts.json > ../notes.md
           { echo; echo 'SHA-256:'; echo '```text'; sha256sum *; echo '```'; } >> ../notes.md
-          gh release create "v$version" * --repo "$GITHUB_REPOSITORY" --title "Loadout $version" --notes-file ../notes.md --target "$GITHUB_SHA" --latest
+          # links that were shared while the app was called Loadout ask for this name
+          if [ -f Requeue-setup.exe ]; then cp Requeue-setup.exe Loadout-setup.exe; fi
+          gh release create "v$version" * --repo "$GITHUB_REPOSITORY" --title "Requeue $version" --notes-file ../notes.md --target "$GITHUB_SHA" --latest

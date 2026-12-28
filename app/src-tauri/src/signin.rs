@@ -48,7 +48,7 @@ impl Store {
             "ea" => Ea,
             "ubisoft" => Ubisoft,
             "xbox" => Xbox,
-            _ => return Err("Loadout has no sign-in for this launcher".into()),
+            _ => return Err("Requeue has no sign-in for this launcher".into()),
         })
     }
     fn name(self) -> &'static str {
@@ -342,7 +342,7 @@ fn grant(s: Store, data: &Path, kind: &str, what: (&str, &str)) -> Result<Sessio
     let mut x = grant_session(s, &v).ok_or_else(|| Bad::Other("the answer could not be read".into()))?;
     if !x.id.is_empty() {
         if let Err(e) = crate::vault::set(data, s.name(), &x.id) {
-            // it still works until Loadout closes
+            // it still works until Requeue closes
             note(s, &format!("the sign-in could not be kept: {e}"));
         }
     }
@@ -371,15 +371,15 @@ fn renew(s: Store, data: &Path) -> Result<Option<Session>, String> {
     }
 }
 
-/// The page to open in the owner's own browser. Both end on a page that carries a code, which the owner pastes in Loadout.
+/// The page to open in the owner's own browser. Both end on a page that carries a code, which the owner pastes in Requeue.
 pub fn browser(store: &str) -> Result<String, String> {
     match Store::of(store)? {
         s @ (Epic | Gog) => Ok(s.login()),
-        _ => Err("This store does not let a browser sign in for Loadout".into()),
+        _ => Err("This store does not let a browser sign in for Requeue".into()),
     }
 }
 
-/// The owner changed their mind while Loadout waits.
+/// The owner changed their mind while Requeue waits.
 static STOP: AtomicBool = AtomicBool::new(false);
 pub fn stop(app: &AppHandle, store: &str) -> Result<(), String> {
     STOP.store(true, Relaxed);
@@ -637,7 +637,7 @@ fn epic_ask(q: &str, v: Value, s: Option<&Session>) -> Result<Value, Bad> {
     let mut turn = 0;
     loop {
         // this address only talks to what calls itself a launcher
-        let mut r = crate::net::direct().post(EPIC_ASKS).set("User-Agent", concat!("EpicGamesLauncher Loadout/", env!("CARGO_PKG_VERSION")));
+        let mut r = crate::net::direct().post(EPIC_ASKS).set("User-Agent", concat!("EpicGamesLauncher Requeue/", env!("CARGO_PKG_VERSION")));
         if let Some(s) = s {
             r = r.set("Authorization", &format!("Bearer {}", s.token));
         }
@@ -948,7 +948,7 @@ pub fn read(app: &AppHandle, data: &Path, store: &str, games: &[Want], how: How)
     let ses = match (how, had) {
         (How::Pasted(t), _) => Some(use_code(s, data, &code_of(s, t).ok_or("This is not what the page showed. Copy all of it and paste it here")?)?),
         (How::Browser, _) if s == Xbox => xbox_browser(app, data)?,
-        (How::Browser, _) => return Err("This store does not let a browser sign in for Loadout".into()),
+        (How::Browser, _) => return Err("This store does not let a browser sign in for Requeue".into()),
         (How::Window, _) => enter(app, data, s, true)?,
         (How::Quiet, Some(h)) => Some(h),
         (How::Quiet, None) => match renew(s, data)? {

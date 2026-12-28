@@ -20,16 +20,19 @@ mod packaged;
 mod pc;
 mod playnite;
 mod reader;
+mod say;
 mod signin;
 mod steam;
 mod stores;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod ubisoft;
 mod update;
+mod twin;
 mod vault;
 mod vdf;
 mod watch;
 mod widget;
+mod wine;
 mod xbox;
 
 use serde::Serialize;
@@ -144,6 +147,10 @@ struct Boot {
     store: bool,
     tags: &'static [(u64, &'static str)],
     playing: Option<watch::Play>,
+    /// whether there is a place for feedback to go
+    say: bool,
+    /// the name of this PC
+    name: String,
 }
 
 #[tauri::command(async)]
@@ -166,6 +173,8 @@ fn boot(app: AppHandle, core: State<Core>) -> Res<Boot> {
         store: packaged::on(),
         tags: &steam::TAGS,
         playing: core.playing.lock().unwrap().clone(),
+        say: say::ready(),
+        name: twin::pc_name(),
     })
 }
 
@@ -229,6 +238,50 @@ fn files(app: &AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> 
 #[tauri::command(async)]
 fn pick_folder(app: AppHandle) -> Option<String> {
     Some(files(&app).blocking_pick_folder()?.into_path().ok()?.to_string_lossy().into())
+}
+
+/// A library larger than this is not a library.
+const LIBRARY: u64 = 200 << 20;
+
+/// Saves the whole library where the owner says, to be opened on another PC.
+#[tauri::command(async)]
+fn move_out(app: AppHandle, name: String, text: String) -> Res<Option<String>> {
+    serde_json::from_str::<serde::de::IgnoredAny>(&text).map_err(say)?;
+    let Some(to) = files(&app).set_file_name(name).add_filter("Requeue library", &["json"]).blocking_save_file() else { return Ok(None) };
+    let to = to.into_path().map_err(say)?;
+    std::fs::write(&to, text).map_err(|e| format!("It could not be saved there: {e}"))?;
+    Ok(Some(to.to_string_lossy().into()))
+}
+
+/// The text of a library file that the owner picks. The page says what is in it before anything changes.
+#[tauri::command(async)]
+fn move_in(app: AppHandle) -> Res<Option<String>> {
+    let Some(from) = files(&app).add_filter("Requeue library", &["json"]).blocking_pick_file() else { return Ok(None) };
+    read_library(&from.into_path().map_err(say)?).map(Some)
+}
+
+fn read_library(from: &Path) -> Res<String> {
+    if std::fs::metadata(from).map_err(say)?.len() > LIBRARY {
+        return Err("This file is too large to be a library".into());
+    }
+    let s = std::fs::read_to_string(from).map_err(|_| "This is not a library file from Requeue")?;
+    let s = s.trim_start_matches('\u{feff}');
+    serde_json::from_str::<serde::de::IgnoredAny>(s).map(|_| s.to_owned()).map_err(|_| "This is not a library file from Requeue".into())
+}
+
+/// Puts a library from another PC in place of this one. The one that was here is kept beside it first.
+#[tauri::command(async)]
+fn move_here(app: AppHandle, state: String) -> Res<()> {
+    swap_library(&data(&app)?, &state)
+}
+
+fn swap_library(dir: &Path, state: &str) -> Res<()> {
+    serde_json::from_str::<serde::de::IgnoredAny>(state).map_err(say)?;
+    if let Some(now) = read_state(dir) {
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        std::fs::write(dir.join(format!("library before moving {at}.json")), now).map_err(say)?;
+    }
+    write_state(dir, state)
 }
 
 #[derive(Serialize)]
@@ -302,7 +355,7 @@ fn xbox_past() -> Vec<xbox::Trace> {
     xbox::traces(&pc::roots())
 }
 
-/// What the PC remembers of these games from before Loadout.
+/// What the PC remembers of these games from before Requeue.
 #[tauri::command(async)]
 fn history(games: Vec<watch::Target>) -> history::Past {
     history::read(steam::root().as_deref(), &games)
@@ -330,7 +383,13 @@ fn copies_home(app: &AppHandle, to: &str) -> Res<PathBuf> {
         // never made here: its drive may be unplugged
         return if p.is_dir() { Ok(p) } else { Err("The folder for save backups is not there. Is its drive connected?".into()) };
     }
-    Ok(app.path().document_dir().or_else(|_| app.path().home_dir()).map_err(say)?.join("Loadout save backups"))
+    Ok(app.path().document_dir().or_else(|_| app.path().home_dir()).map_err(say).map(|d| named(&d, " save backups"))?)
+}
+
+/// A folder of our own in the owner's folders. The app was called Loadout until 0.3.17, and what that one kept stays where it is.
+fn named(home: &Path, rest: &str) -> PathBuf {
+    let old = home.join(format!("Loadout{rest}"));
+    if old.is_dir() { old } else { home.join(format!("Requeue{rest}")) }
 }
 
 #[derive(Serialize)]
@@ -352,7 +411,7 @@ fn backups(app: AppHandle, games: Vec<book::Ask>, to: String) -> Res<Copies> {
 fn backup_make(app: AppHandle, game: book::Ask, to: String, label: String, auto: bool) -> Res<Option<backup::Kept>> {
     let (to, places) = (copies_home(&app, &to)?, places(&app));
     let roots = book::roots(&book::open(&data(&app)?)?, &places, std::slice::from_ref(&game)).remove(&game.id).unwrap_or_default();
-    backup::make(&places, base(&game), &roots, game.kept(), &to, &backup::How { label: &label, most: if auto { backup::AUTO } else { backup::MOST }, spare: "" })
+    backup::make(&places.of_game(game.steam, &game.dir), base(&game), &roots, game.kept(), &to, &backup::How { label: &label, most: if auto { backup::AUTO } else { backup::MOST }, spare: "" })
 }
 
 /// Puts a copy back, after a copy of what is there now.
@@ -361,12 +420,12 @@ fn backup_restore(app: AppHandle, game: book::Ask, to: String, folder: String, l
     let (home, places) = (copies_home(&app, &to)?, places(&app));
     let roots = book::roots(&book::open(&data(&app)?)?, &places, std::slice::from_ref(&game)).remove(&game.id).unwrap_or_default();
     if roots.iter().any(|r| r.exists()) {
-        match backup::make(&places, base(&game), &roots, game.kept(), &home, &backup::How { label: &label, most: backup::MOST, spare: &folder }) {
+        match backup::make(&places.of_game(game.steam, &game.dir), base(&game), &roots, game.kept(), &home, &backup::How { label: &label, most: backup::MOST, spare: &folder }) {
             Err(e) if !e.starts_with("No saves") => return Err(format!("Nothing was restored. {e}")),
             _ => {}
         }
     }
-    backup::restore(&places, base(&game), game.kept(), &home, &folder)
+    backup::restore(&places.of_game(game.steam, &game.dir), base(&game), game.kept(), &home, &folder)
 }
 
 fn base(g: &book::Ask) -> Option<&Path> {
@@ -378,9 +437,15 @@ fn base(g: &book::Ask) -> Option<&Path> {
 fn saves_left(app: AppHandle) -> Res<book::Lefts> {
     let _ = app.emit("left", ("list", 0, 1, ""));
     let list = book::open(&data(&app)?)?;
-    Ok(book::left(&list, &places(&app), &launchers(), |part, at, of, name| {
+    let (places, own) = (places(&app), launchers());
+    let tell = |part: &str, at: usize, of: usize, name: &str| {
         let _ = app.emit("left", (part, at, of, name));
-    }))
+    };
+    let mut all = book::left(&list, &places, &own, tell);
+    for p in places.others() {
+        all.join(book::left(&list, &p, &own, tell));
+    }
+    Ok(all)
 }
 
 /// Games by name, from a list that also has the ones no store sells now.
@@ -413,7 +478,13 @@ fn book_named(app: AppHandle, names: Vec<String>) -> Res<Vec<u32>> {
 
 #[tauri::command(async)]
 fn local_unlocks(app: AppHandle, steam: u32, dir: String) -> marks::Got {
-    if steam > 0 { marks::files(&places(&app), steam, &dir) } else { Default::default() }
+    if steam > 0 { marks::files(&places(&app).of_game(steam, &dir), steam, &dir) } else { Default::default() }
+}
+
+/// When the achievements file or the save of a local game was last written. Asked while the game runs.
+#[tauri::command(async)]
+fn local_stamp(app: AppHandle, steam: u32, dir: String, save: PathBuf) -> u64 {
+    marks::stamp(&places(&app).of_game(steam, &dir), steam, &dir, &save)
 }
 
 /// Which of these achievements the game's own save names as unlocked.
@@ -498,7 +569,9 @@ fn start(target: &str, args: &str, dir: Option<&Path>) -> Res<()> {
     #[cfg(not(windows))]
     {
         let p = Path::new(target);
-        let mut c = if p.is_file() && !target.to_lowercase().ends_with(".exe") {
+        let mut c = if wine::is_program(p) {
+            wine::command(p)?
+        } else if p.is_file() {
             std::process::Command::new(target)
         } else {
             let mut c = std::process::Command::new("xdg-open");
@@ -511,6 +584,7 @@ fn start(target: &str, args: &str, dir: Option<&Path>) -> Res<()> {
         if let Some(d) = dir {
             c.current_dir(d);
         }
+        wine::outside(&mut c);
         c.spawn().map(|_| ()).map_err(say)
     }
 }
@@ -564,7 +638,7 @@ fn open_folder(path: String) -> Res<()> {
 /// Keeps a picture that the page drew in the Pictures folder, and says where. Only a real PNG gets in, and nothing is replaced.
 #[tauri::command(async)]
 fn picture_keep(app: AppHandle, name: String, data: String) -> Res<String> {
-    let dir = app.path().picture_dir().or_else(|_| app.path().home_dir()).map_err(say)?.join("Loadout");
+    let dir = app.path().picture_dir().or_else(|_| app.path().home_dir()).map_err(say).map(|d| named(&d, ""))?;
     keep_picture(&dir, &name, &epic::base64(data.as_bytes())).map(|p| p.to_string_lossy().into_owned())
 }
 
@@ -574,7 +648,7 @@ fn keep_picture(dir: &Path, name: &str, png: &[u8]) -> Res<PathBuf> {
         return Err("This is not a picture".into());
     }
     let stem: String = name.trim_end_matches(".png").chars().filter(|c| c.is_ascii_alphanumeric() || *c == ' ').take(60).collect();
-    let stem = if stem.trim().is_empty() { "Loadout" } else { stem.trim() };
+    let stem = if stem.trim().is_empty() { "Requeue" } else { stem.trim() };
     std::fs::create_dir_all(dir).map_err(say)?;
     for n in 1..1000 {
         let to = dir.join(if n == 1 { format!("{stem}.png") } else { format!("{stem} {n}.png") });
@@ -687,10 +761,10 @@ fn update_now(app: AppHandle, core: State<Core>, quiet: bool) -> Res<()> {
 }
 
 fn crash_file() -> PathBuf {
-    std::env::temp_dir().join("Loadout error.txt")
+    std::env::temp_dir().join("Requeue error.txt")
 }
 
-/// `Loadout --report file.json` writes what the app can see on this PC, for finding out why a game is missing.
+/// `Requeue --report file.json` writes what the app can see on this PC, for finding out why a game is missing.
 fn report(to: &str, saves: serde_json::Value) -> std::io::Result<()> {
     let place = stores::Places { drives: pc::roots() };
     let all = ["epic", "xbox", "gog", "ubisoft", "ea", "battlenet", "rockstar", "riot", "itch"].map(String::from);
@@ -706,20 +780,20 @@ fn report(to: &str, saves: serde_json::Value) -> std::io::Result<()> {
 #[tauri::command(async)]
 fn report_here(app: AppHandle) -> Res<String> {
     let dir = app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(say)?;
-    let to = dir.join("Loadout report.json");
+    let to = dir.join("Requeue report.json");
     let none: serde_json::Map<_, _> = book::open(&data(&app)?).map(|b| book::left(&b, &places(&app), &launchers(), |_, _, _, _| {}).games).unwrap_or_default().into_iter().filter(|l| l.save.played.is_none()).take(80).map(|l| (l.name, hours::looks(Path::new(&l.save.dir)).into())).collect();
     report(&to.to_string_lossy(), none.into()).map_err(say)?;
     let _ = start(&dir.to_string_lossy(), "", None);
     Ok(to.to_string_lossy().into())
 }
 
-/// The window is drawn by a part of Windows that a few older PCs do not have. The owner gets it from Microsoft: Loadout downloads no programs but its own updates.
+/// The window is drawn by a part of Windows that a few older PCs do not have. The owner gets it from Microsoft: Requeue downloads no programs but its own updates.
 #[cfg(windows)]
 fn no_webview() {
     use windows::core::w;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDOK, MB_ICONINFORMATION, MB_OKCANCEL};
-    let text = w!("Loadout needs Microsoft Edge WebView2, a free part of Windows that this PC does not have.\n\nPress OK to open its page on Microsoft's site. Install it, then open Loadout again.");
-    if unsafe { MessageBoxW(None, text, w!("Loadout"), MB_OKCANCEL | MB_ICONINFORMATION) } == IDOK {
+    let text = w!("Requeue needs Microsoft Edge WebView2, a free part of Windows that this PC does not have.\n\nPress OK to open its page on Microsoft's site. Install it, then open Requeue again.");
+    if unsafe { MessageBoxW(None, text, w!("Requeue"), MB_OKCANCEL | MB_ICONINFORMATION) } == IDOK {
         let _ = start("https://developer.microsoft.com/microsoft-edge/webview2/", "", None);
     }
 }
@@ -737,7 +811,7 @@ fn main() {
     // a crash leaves its reason behind, and the report from Settings picks it up
     std::panic::set_hook(Box::new(|e| {
         eprintln!("{e}");
-        let _ = std::fs::write(crash_file(), format!("Loadout {}\n{e}\n", env!("CARGO_PKG_VERSION")));
+        let _ = std::fs::write(crash_file(), format!("Requeue {}\n{e}\n", env!("CARGO_PKG_VERSION")));
     }));
     #[cfg(windows)]
     if tauri::webview_version().is_err() {
@@ -751,10 +825,10 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .manage(Core::default())
         .invoke_handler(tauri::generate_handler![
-            boot, save, scan, achievements, steam_library, steam_wish, steam_forget, drives, accent, page, pick_folder, pick_game, look, missing, launch, reader, open_folder, watch_for, notify, at_login, report_here,
+            boot, save, move_out, move_in, move_here, say::say, scan, achievements, steam_library, steam_wish, steam_forget, drives, accent, page, pick_folder, pick_game, look, missing, launch, reader, open_folder, watch_for, notify, at_login, report_here,
             frame::win, frame::win_place, frame::win_fit, update_look, update_get, update_ready, update_now,
-            steam_replay, history, saves, saves_left, book_search, book_named, local_unlocks, save_unlocks, deals_key, deals_read, picture_keep, setup_files, old_art, old_search, store_read, store_page, store_stop, store_forget, xbox_past, playnite_here, playnite_read, backups, backup_make, backup_restore,
-            widget::widget_set, widget::widget_get, widget::widget_size, widget::widget_place, widget::widget_do
+            steam_replay, history, saves, saves_left, book_search, book_named, local_unlocks, save_unlocks, local_stamp, deals_key, deals_read, picture_keep, setup_files, old_art, old_search, store_read, store_page, store_stop, store_forget, xbox_past, playnite_here, playnite_read, backups, backup_make, backup_restore,
+            twin::twin_read, twin::twin_write, widget::widget_set, widget::widget_get, widget::widget_size, widget::widget_place, widget::widget_do
         ])
         .on_window_event(|w, e| {
             if w.label() == widget::NAME {
@@ -791,10 +865,10 @@ fn main() {
         })
         .setup(move |app| {
             let h = app.handle().clone();
-            let open = MenuItem::with_id(app, "open", "Open Loadout", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open Requeue", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let tray = TrayIconBuilder::new()
-                .tooltip("Loadout")
+                .tooltip("Requeue")
                 .menu(&Menu::with_items(app, &[&open, &quit])?)
                 .show_menu_on_left_click(false)
                 // this hears every menu of the app, the widget's too
@@ -831,7 +905,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("Loadout could not start")
+        .expect("Requeue could not start")
         .run(|app, e| {
             if let RunEvent::Exit = e {
                 widget::keep(app);
@@ -853,9 +927,9 @@ mod tests {
     fn a_picture_is_kept_beside_the_last_one() {
         let t = Tmp::new("pics");
         let png = b"\x89PNG\r\n\x1a\n....";
-        let a = keep_picture(&t.0, "../../Loadout 2026.png", png).unwrap();
-        let b = keep_picture(&t.0, "Loadout 2026.png", png).unwrap();
-        assert_eq!((a, b), (t.0.join("Loadout 2026.png"), t.0.join("Loadout 2026 2.png")));
+        let a = keep_picture(&t.0, "../../Requeue 2026.png", png).unwrap();
+        let b = keep_picture(&t.0, "Requeue 2026.png", png).unwrap();
+        assert_eq!((a, b), (t.0.join("Requeue 2026.png"), t.0.join("Requeue 2026 2.png")));
         assert!(keep_picture(&t.0, "x.png", b"MZ").is_err());
     }
 
@@ -871,6 +945,20 @@ mod tests {
         // the damaged file is not kept as the copy
         write_state(&t.0, r#"{"v":3}"#).unwrap();
         assert_eq!(std::fs::read_to_string(t.0.join("library.bak.json")).unwrap(), r#"{"v":1}"#);
+    }
+
+    #[test]
+    fn a_library_from_another_pc_keeps_the_one_here() {
+        let t = Tmp::new("moving");
+        write_state(&t.0, r#"{"v":1}"#).unwrap();
+        assert!(swap_library(&t.0, "nothing").is_err());
+        assert_eq!(read_state(&t.0).unwrap(), r#"{"v":1}"#);
+        swap_library(&t.0, r#"{"v":9}"#).unwrap();
+        assert_eq!(read_state(&t.0).unwrap(), r#"{"v":9}"#);
+        let old = std::fs::read_dir(&t.0).unwrap().flatten().find(|f| f.file_name().to_string_lossy().starts_with("library before moving")).unwrap();
+        assert_eq!(std::fs::read_to_string(old.path()).unwrap(), r#"{"v":1}"#);
+        assert_eq!(read_library(&t.put("moved.json", "\u{feff}{\"v\":2}")).unwrap(), "{\"v\":2}");
+        assert!(read_library(&t.put("photo.json", "not a library")).is_err());
     }
 
     #[test]

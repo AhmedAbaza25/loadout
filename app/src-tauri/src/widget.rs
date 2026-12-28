@@ -46,7 +46,7 @@ pub async fn widget_set(app: AppHandle, show: Option<Value>) -> Result<(), Strin
         return w.emit_to(NAME, "widget", show).map_err(|e| e.to_string());
     }
     let w = WebviewWindowBuilder::new(&app, NAME, WebviewUrl::App("widget.html".into()))
-        .title("Loadout widget")
+        .title("Requeue widget")
         .inner_size(360.0, 140.0)
         .decorations(false)
         .transparent(true)

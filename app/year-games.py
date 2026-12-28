@@ -24,7 +24,7 @@ def ask(url, form=None):
     for go in range(8):
         time.sleep(max(0, last + 5 - time.time())); last = time.time()
         post = ['-H', 'Accept: application/sparql-results+json', '--data-urlencode', 'query=' + form] if form else []
-        r = subprocess.run(['curl', '-s', '-m', '110', '-A', 'Loadout-listmaker/0.3', '-D', str(CACHE / 'head'), '-w', '%{http_code}', '-o', str(CACHE / 'body'), *post, '--', url], capture_output=True, text=True)
+        r = subprocess.run(['curl', '-s', '-m', '110', '-A', 'Requeue-listmaker/0.3', '-D', str(CACHE / 'head'), '-w', '%{http_code}', '-o', str(CACHE / 'body'), *post, '--', url], capture_output=True, text=True)
         if r.stdout == '200':
             body = (CACHE / 'body').read_text(); file.write_text(body); return json.loads(body)
         wait = re.search(r'(?im)^retry-after:\s*(\d+)', (CACHE / 'head').read_text()) if (CACHE / 'head').exists() else None

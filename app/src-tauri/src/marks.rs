@@ -52,7 +52,8 @@ fn numbered(places: &Places, id: &str) -> Vec<PathBuf> {
     out
 }
 
-pub fn files(places: &Places, steam: u32, dir: &str) -> Got {
+/// Every achievements file that belongs to this game.
+fn spots(places: &Places, steam: u32, dir: &str) -> Vec<PathBuf> {
     let mut at = Vec::new();
     for d in numbered(places, &steam.to_string()) {
         find(&d, 3, &mut 100, &mut at);
@@ -61,8 +62,22 @@ pub fn files(places: &Places, steam: u32, dir: &str) -> Got {
         let p = Path::new(dir);
         find(if p.is_file() { p.parent().unwrap_or(p) } else { p }, 3, &mut 400, &mut at);
     }
+    at
+}
+
+/// When the newest of the game's achievements files and saves was written, in Unix milliseconds. It only looks at dates, so it can
+/// be asked again and again while a game runs.
+pub fn stamp(places: &Places, steam: u32, dir: &str, save: &Path) -> u64 {
+    let mut l: Vec<_> = if steam > 0 { spots(places, steam, dir).iter().filter_map(|p| p.metadata().ok()?.modified().ok()).collect() } else { vec![] };
+    if save.is_absolute() {
+        l.extend(inside(save).into_iter().filter_map(|x| x.0));
+    }
+    l.into_iter().filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).max().unwrap_or(0)
+}
+
+pub fn files(places: &Places, steam: u32, dir: &str) -> Got {
     let mut got = Got::new();
-    for p in at.into_iter().filter(|p| p.metadata().is_ok_and(|m| m.len() < MOST)) {
+    for p in spots(places, steam, dir).into_iter().filter(|p| p.metadata().is_ok_and(|m| m.len() < MOST)) {
         let Ok(b) = std::fs::read(&p) else { continue };
         let t = String::from_utf8_lossy(&b);
         let t = t.trim_start_matches('\u{feff}').trim_start();
@@ -143,9 +158,8 @@ fn about(k: &str) -> bool {
     k.contains("achiev") || k.contains("troph")
 }
 
-/// The achievements that a save names as unlocked. `ids` are Steam's names for them.
-pub fn saved(dir: &Path, ids: &[String]) -> Vec<String> {
-    let all: HashMap<String, &String> = ids.iter().filter(|i| i.len() > 2).map(|i| (i.to_lowercase(), i)).collect();
+/// The files of a save, with when each was written.
+fn inside(dir: &Path) -> Vec<(Option<std::time::SystemTime>, PathBuf)> {
     let mut l = Vec::new();
     let mut todo = vec![(dir.to_path_buf(), 0)];
     while let Some((p, deep)) = todo.pop() {
@@ -162,6 +176,13 @@ pub fn saved(dir: &Path, ids: &[String]) -> Vec<String> {
             }
         }
     }
+    l
+}
+
+/// The achievements that a save names as unlocked. `ids` are Steam's names for them.
+pub fn saved(dir: &Path, ids: &[String]) -> Vec<String> {
+    let all: HashMap<String, &String> = ids.iter().filter(|i| i.len() > 2).map(|i| (i.to_lowercase(), i)).collect();
+    let mut l = inside(dir);
     l.sort_by(|a, b| b.0.cmp(&a.0));
     let (mut sure, mut said) = (BTreeSet::new(), BTreeSet::new());
     for (_, p) in l.into_iter().take(40) {
@@ -250,6 +271,21 @@ fn unreal(b: &[u8], all: &HashMap<String, &String>, sure: &mut BTreeSet<String>,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_unlock_changes_the_stamp() {
+        let (d, s) = (Tmp::new("stamp"), Tmp::new("stamp-save"));
+        let p = Places::of(vec![]);
+        let f = d.put("bin/achievements.json", r#"{"A": {"earned": true, "earned_time": 1700000000}}"#);
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(900);
+        std::fs::File::options().write(true).open(&f).unwrap().set_modified(old).unwrap();
+        let at = |s: &Path| stamp(&p, 440, &d.0.to_string_lossy(), s);
+        let was = at(Path::new(""));
+        assert!(was > 0 && was == at(&s.0));
+        d.put("bin/achievements.json", r#"{"A": {"earned": true}, "B": {"earned": true}}"#);
+        assert!(at(Path::new("")) > was);
+        assert_eq!(files(&p, 440, &d.0.to_string_lossy()).len(), 2);
+    }
+
     use super::*;
     use crate::found::tests::Tmp;
 

@@ -160,7 +160,7 @@ fn documents(f: &[u8]) -> Result<Vec<Value>, String> {
         return Err("This is not a Playnite library".into());
     }
     if head[52] != 7 {
-        return Err("This Playnite is newer than Loadout knows. Tell us, and the next version will read it".into());
+        return Err("This Playnite is newer than Requeue knows. Tell us, and the next version will read it".into());
     }
     let u32_at = |p: &[u8], at: usize| u32::from_le_bytes([p[at], p[at + 1], p[at + 2], p[at + 3]]);
     let u16_at = |p: &[u8], at: usize| u16::from_le_bytes([p[at], p[at + 1]]) as usize;

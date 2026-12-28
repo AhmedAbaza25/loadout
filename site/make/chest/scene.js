@@ -28,7 +28,7 @@ const lid = new T.Group; lid.position.set(0, Y + .04, -Z); chest.add(lid);
 /* the lock */
 const lock = new T.Group; lock.position.set(0, Y - .2, Z + .16); chest.add(lock);
 const plate = lit('#ffc53d', '#4a3000'), face = mat('#0d1511'); { const disc = (r, d, m, z) => { add(new T.CylinderGeometry(r, r, d, 28), m, 0, 0, z, lock).rotation.x = Math.PI / 2 }; disc(.78, .2, plate, .06); disc(.63, .1, face, .16) }
-const mark = c => { const k = document.createElement('canvas'), x = k.getContext('2d'); k.width = k.height = 200; x.scale(2, 2); x.fillStyle = c; for (const d of ['M56.285 11.144L31.915 25.214A25.616 25.616 0 0 0 19.107 47.398L19.107 61.023A8.539 8.539 0 0 0 36.184 61.023L36.184 47.398A8.539 8.539 0 0 1 40.454 40.003L64.824 25.933A8.539 8.539 0 0 0 56.285 11.144Z', 'M43.715 88.856L68.085 74.786A25.616 25.616 0 0 0 80.893 52.602L80.893 38.977A8.539 8.539 0 0 0 63.816 38.977L63.816 52.602A8.539 8.539 0 0 1 59.546 59.997L35.176 74.067A8.539 8.539 0 0 0 43.715 88.856Z']) x.fill(new Path2D(d)); const t = new T.CanvasTexture(k); t.colorSpace = T.SRGBColorSpace; return t };
+const mark = c => { const k = document.createElement('canvas'), x = k.getContext('2d'); k.width = k.height = 200; x.translate(100, 100); x.scale(.55, .55); x.fillStyle = c; x.fill(new Path2D(MARK.whole), 'evenodd'); const t = new T.CanvasTexture(k); t.colorSpace = T.SRGBColorSpace; return t };
 const DARK = mark('#4d5f45'), LIME = mark('#c6ff00'), half = new T.MeshBasicMaterial({ map: DARK, alphaTest: .5 }); add(new T.PlaneGeometry(1.32, 1.32), half, 0, 0, .23, lock).castShadow = false;
 
 /* four cartridges: a dark shell, a coloured cover, gold contacts below */

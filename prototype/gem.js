@@ -1,4 +1,4 @@
-/* Loadout stones: cut gems drawn with light. A gem is a set of flat faces; each pixel follows a ray in, around and out of it. */
+/* Requeue stones: cut gems drawn with light. A gem is a set of flat faces; each pixel follows a ray in, around and out of it. */
 (()=>{
 const D=Math.PI/180,rgb=x=>[1,3,5].map(i=>(parseInt(x.slice(i,i+2),16)/255)**2.2);
 /* outlines: how far the edge sits in each direction */

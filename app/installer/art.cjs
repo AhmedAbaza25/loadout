@@ -7,7 +7,7 @@ const page = `<style>*{margin:0;box-sizing:border-box}body{background:#0B0C0D;fo
 #l{position:absolute;left:0;top:0;width:160px;height:160px;background:#0B0C0D;overflow:hidden}#l i{position:absolute;inset:0;background:radial-gradient(closest-side,#C6FF00,transparent);opacity:calc(var(--v)*.17)}
 svg{position:absolute;left:30px;top:30px;width:100px;height:100px;fill:#24282b}svg+svg{fill:#C6FF00;clip-path:inset(calc(92% - var(--v)*84%) 0 0 0)}
 .b{position:absolute;left:0;width:200px;height:46px;background:#0B0C0D}.b span{display:grid;place-items:center;height:46px;border-radius:23px;background:#C6FF00;color:#0B0C0D}</style>
-<div id="l"><i></i>${[1, 2].map(() => `<svg viewBox="0 0 100 100"><path d="${a}"/><path d="${b}"/></svg>`).join('')}</div>${['Install', 'Update', 'Open Loadout'].map((t, i) => `<div class="b" id="b${i}" style="top:${200 + i * 60}px"><span>${t}</span></div>`).join('')}`;
+<div id="l"><i></i>${[1, 2].map(() => `<svg viewBox="0 0 100 100"><path d="${a}"/><path d="${b}"/></svg>`).join('')}</div>${['Install', 'Update', 'Open Requeue'].map((t, i) => `<div class="b" id="b${i}" style="top:${200 + i * 60}px"><span>${t}</span></div>`).join('')}`;
 (async () => {
   fs.rmSync(out, { recursive: true, force: true }); const w = await chromium.launch();
   await Promise.all([100, 125, 150, 175, 200].map(async z => {

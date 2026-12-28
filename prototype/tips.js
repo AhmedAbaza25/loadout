@@ -15,5 +15,7 @@ function block(g) {
  ${l == null ? '<div class="tipl" aria-busy="true"><span class="tipw"></span><span class="tipw"></span></div>' : l.length ? `<div class="tipl">${l.slice(0, 4).map(x => { const inn = `<span class="tim">${pic(g)}${x.img ? `<i style="background-image:url('${esc(x.img)}')"></i>` : ''}</span><span><strong dir="auto">${esc(x.t)}</strong><small>${stars(x.n)}<bdi>by ${esc(x.by || 'a player')}</bdi></small></span>`; return x.u ? `<a href="${esc(x.u)}" target="_blank" rel="noopener" data-in="${esc(x.t)}">${inn}</a>` : `<div>${inn}</div>` }).join('')}</div>` : `<p class="sub">${!app ? 'Steam does not have this game, so there are no guides to list. These places may help.' : l.err ? 'Steam did not answer. Try again in a while.' : 'No guide of this kind yet.'}</p>`}
  <div class="row">${app ? at(`${hub}/guides/?browsefilter=toprated`, 'list', 'All guides', 'Every guide on Steam') : ''}${at(app ? `https://www.pcgamingwiki.com/api/appid.php?appid=${app}` : `https://www.pcgamingwiki.com/w/index.php?search=${q}`, 'wrench', 'Fix a problem', 'PCGamingWiki: crashes, settings, controllers')}${app ? at(`${hub}/discussions/`, 'chat', 'Ask players', 'The discussions on Steam') : ''}</div></section>`;
 }
-return { block, has: g => !g.tool, A: { tipk(d) { pick = { id: d.g, t: d.id }; render(1) } } };
+/* the best rated guide, for whoever comes back to a game. Nothing while Steam is still being asked */
+const first = g => { const app = /^s\d+$/.test(key(g)) ? key(g).slice(1) : ''; return g.tool ? null : (HOST ? app ? HOST.guides(app, '') || [] : [] : demo(g, 'top'))[0] || null };
+return { block, first, has: g => !g.tool, A: { tipk(d) { pick = { id: d.g, t: d.id }; render(1) } } };
 };

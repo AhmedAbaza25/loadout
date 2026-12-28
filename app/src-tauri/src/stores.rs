@@ -396,7 +396,7 @@ pub fn here(p: &Places) -> Vec<(&'static str, String)> {
 }
 
 #[cfg(not(windows))]
-fn heroic_dir() -> Option<PathBuf> {
+pub fn heroic_dir() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     [".config/heroic", ".var/app/com.heroicgameslauncher.hgl/config/heroic"].iter().map(|p| home.join(p)).find(|p| p.is_dir())
 }

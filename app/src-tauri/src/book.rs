@@ -4,6 +4,8 @@
 
 use crate::found::list;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -20,9 +22,9 @@ pub struct Entry {
     pub name: String,
     pub steam: u32,
     /// Names of the folder it is installed in.
-    dirs: Vec<String>,
+    pub dirs: Vec<String>,
     /// Where its saves are, on this system, with `<places>` still in them.
-    saves: Vec<String>,
+    pub saves: Vec<String>,
 }
 
 /// A name as plain words, so that small differences in writing do not matter.
@@ -48,7 +50,8 @@ fn unquote(s: &str) -> String {
 
 /// The manifest is YAML, always written the same way, two spaces a level. Only four of its parts are read.
 fn parse(yaml: &str) -> Vec<Entry> {
-    const OS: &str = if cfg!(windows) { "windows" } else { "linux" };
+    // Linux plays Windows games too, and their saves are inside Wine's folders under the same names
+    const OS: &[&str] = if cfg!(windows) { &["windows"] } else { &["linux", "windows"] };
     #[derive(Default)]
     struct File {
         path: String,
@@ -60,7 +63,7 @@ fn parse(yaml: &str) -> Vec<Entry> {
     }
     fn close(e: &mut Entry, f: &mut File) {
         let f = std::mem::take(f);
-        if f.save && (!f.conditions || f.any || f.systems.iter().any(|s| s == OS)) {
+        if f.save && (!f.conditions || f.any || f.systems.iter().any(|s| OS.contains(&s.as_str()))) {
             e.saves.push(f.path);
         }
     }
@@ -224,7 +227,8 @@ pub fn named(a: &[Entry], names: &[String]) -> Vec<u32> {
 }
 
 /// The folders that the list calls `<winAppData>`, `<home>` and so on.
-pub struct Places(Vec<(&'static str, PathBuf)>);
+#[derive(Clone, Default)]
+pub struct Places(Vec<(&'static str, PathBuf)>, Vec<crate::wine::Prefix>);
 
 impl Places {
     pub fn here(documents: Option<PathBuf>) -> Self {
@@ -239,12 +243,31 @@ impl Places {
             a.extend([("<xdgConfig>", or("XDG_CONFIG_HOME", ".config")), ("<xdgData>", or("XDG_DATA_HOME", ".local/share")), ("<home>", home.clone())]);
         }
         a.push(("<steam>", crate::steam::root().map(|p| p.join("userdata"))));
-        Places(a.into_iter().filter_map(|(k, v)| Some((k, v?))).collect())
+        Places(a.into_iter().filter_map(|(k, v)| Some((k, v?))).collect(), crate::wine::all())
     }
 
     #[cfg(test)]
     pub fn of(a: Vec<(&'static str, PathBuf)>) -> Self {
-        Places(a)
+        Places(a, vec![])
+    }
+
+    #[cfg(all(test, not(windows)))]
+    pub fn with(a: Vec<(&'static str, PathBuf)>, p: Vec<crate::wine::Prefix>) -> Self {
+        Places(a, p)
+    }
+
+    /// The same places, with the ones that Wine or Proton made for this game. On Windows nothing changes.
+    pub fn of_game(&self, steam: u32, dir: &str) -> Cow<'_, Places> {
+        match crate::wine::pick(&self.1, steam, Path::new(dir)) {
+            Some(p) => Cow::Owned(Places(self.0.iter().cloned().chain(p.places()).collect(), vec![])),
+            None => Cow::Borrowed(self),
+        }
+    }
+
+    /// The places of each Wine folder that is not Steam's, on their own.
+    pub fn others(&self) -> Vec<Places> {
+        let mut seen = HashSet::new();
+        self.1.iter().filter(|p| p.steam == 0 && seen.insert(p.at.clone())).map(|p| Places(p.places(), vec![])).collect()
     }
 
     /// `C:\Users\me\Documents\My Games\X` as `<winDocuments>/My Games/X`. `None` for a place that is not for saves.
@@ -262,6 +285,8 @@ impl Places {
         let d = match k {
             "<base>" => base?.to_path_buf(),
             "<winDir>" => return None,
+            // a Windows game on Linux has two of these: Wine's, and the account's own
+            "<home>" if ["AppData", "Saved Games", "Documents"].iter().any(|d| rest.starts_with(d)) => self.all("<home>").last()?.clone(),
             k => self.get(k)?.clone(),
         };
         let bad = |c: &str| c.is_empty() || c == "." || c == ".." || c.contains(['\\', ':']) || c.eq_ignore_ascii_case("Start Menu") || c.eq_ignore_ascii_case("autostart");
@@ -273,6 +298,10 @@ impl Places {
 
     pub fn get(&self, k: &str) -> Option<&PathBuf> {
         self.0.iter().find(|x| x.0 == k).map(|x| &x.1)
+    }
+
+    fn all<'a>(&'a self, k: &'static str) -> impl Iterator<Item = &'a PathBuf> {
+        self.0.iter().filter(move |x| x.0 == k).map(|x| &x.1)
     }
 }
 
@@ -298,16 +327,22 @@ fn fits(pattern: &str, name: &str) -> bool {
     p[i..].iter().all(|c| *c == '*')
 }
 
+/// What is called `name` in a folder. The list has the names as Windows takes them, so Linux may need other capitals.
+fn cased(d: &Path, name: &str) -> Option<PathBuf> {
+    let p = d.join(name);
+    if p.exists() {
+        return Some(p);
+    }
+    if cfg!(windows) { None } else { list(d).into_iter().find(|c| c.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name))) }
+}
+
 /// The real files and folders behind one path of the list.
 fn resolve(path: &str, places: &Places, base: Option<&Path>) -> Vec<PathBuf> {
     let mut parts = path.split('/').filter(|p| !p.is_empty() && *p != ".");
     let Some(first) = parts.next() else { return vec![] };
     let mut at = match (first, base) {
         ("<base>", Some(b)) => vec![b.to_path_buf()],
-        (k, _) => match places.get(k) {
-            Some(p) => vec![p.clone()],
-            None => return vec![],
-        },
+        (k, _) => places.0.iter().filter(|x| x.0 == k).map(|x| x.1.clone()).collect(),
     };
     let mut deep = 0;
     for p in parts {
@@ -321,7 +356,7 @@ fn resolve(path: &str, places: &Places, base: Option<&Path>) -> Vec<PathBuf> {
         } else if p.contains(['*', '?']) {
             at.iter().flat_map(|d| list(d)).filter(|f| f.file_name().is_some_and(|n| fits(&p, &n.to_string_lossy()))).take(64).collect()
         } else {
-            at.into_iter().map(|d| d.join(&p)).filter(|d| d.exists()).collect()
+            at.into_iter().filter_map(|d| cased(&d, &p)).collect()
         };
         if at.is_empty() {
             return at;
@@ -420,7 +455,7 @@ fn numbered(places: &Places) -> HashMap<u32, Vec<PathBuf>> {
         add(&user, "remote");
     }
     for name in ["GSE Saves", "Goldberg SteamEmu Saves"] {
-        if let Some(d) = places.get("<winAppData>").or_else(|| places.get("<xdgData>")) {
+        for d in places.all("<winAppData>").chain(places.all("<xdgData>")) {
             add(&d.join(name), "remote");
         }
     }
@@ -453,7 +488,7 @@ fn usual(places: &Places) -> HashMap<String, (PathBuf, bool)> {
     if let Some(d) = places.get("<winDocuments>") {
         add(&d.join("My Games"), true);
     }
-    if let Some(h) = places.get("<home>") {
+    for h in places.all("<home>") {
         add(&h.join("Saved Games"), true);
         // Unity puts each game in its maker's folder
         for maker in list(&h.join("AppData/LocalLow")) {
@@ -487,10 +522,16 @@ pub fn saves(book: &[Entry], places: &Places, games: &[Ask]) -> HashMap<String, 
 pub fn roots(book: &[Entry], places: &Places, games: &[Ask]) -> HashMap<String, Vec<PathBuf>> {
     let by_id: HashMap<u32, &Entry> = book.iter().filter(|e| e.steam > 0).map(|e| (e.steam, e)).collect();
     let by_name: HashMap<String, &Entry> = book.iter().map(|e| (words(&e.name).join(""), e)).collect();
-    let (usual, numbered) = (usual(places), numbered(places));
+    let (everyone, theirs) = (usual(places), numbered(places));
     games
         .iter()
         .map(|g| {
+            let (places, own) = (places.of_game(g.steam, &g.dir), OnceCell::new());
+            let (usual, numbered) = match &places {
+                Cow::Borrowed(_) => (&everyone, &theirs),
+                Cow::Owned(p) => { let o = own.get_or_init(|| (usual(p), numbered(p))); (&o.0, &o.1) }
+            };
+            let places = places.as_ref();
             let name = words(&g.name).join("");
             let base = Some(Path::new(&g.dir)).filter(|d| d.is_dir());
             let e = by_id.get(&g.steam).filter(|_| g.steam > 0).or_else(|| by_name.get(&name));
@@ -553,6 +594,23 @@ impl Launchers {
 pub struct Lefts {
     pub games: Vec<Left>,
     pub theirs: BTreeMap<&'static str, usize>,
+}
+
+impl Lefts {
+    /// Adds what another place had. A game that is in both keeps its newest save.
+    pub fn join(&mut self, more: Lefts) {
+        for g in more.games {
+            match self.games.iter_mut().find(|x| x.name == g.name) {
+                Some(x) if x.save.last < g.save.last => *x = g,
+                Some(_) => {}
+                None => self.games.push(g),
+            }
+        }
+        for (k, n) in more.theirs {
+            *self.theirs.entry(k).or_insert(0) += n;
+        }
+        self.games.sort_by_key(|l| std::cmp::Reverse(l.save.last));
+    }
 }
 
 /// Games that left saves on this PC, installed or not. The newest save comes first.
@@ -721,7 +779,7 @@ Hades:
         assert_eq!(a.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["\"LIFE\" not found", "Hades", "X-Men Origins: Wolverine"]);
         assert_eq!((a[1].steam, a[1].dirs.len()), (1145360, 2));
         if cfg!(not(windows)) {
-            assert_eq!(a[1].saves, ["<xdgData>/Hades/<storeUserId>/save*.dat", "<home>/everywhere"]);
+            assert_eq!(a[1].saves, ["<winDocuments>/Saved Games/Hades", "<xdgData>/Hades/<storeUserId>/save*.dat", "<home>/everywhere"]);
         }
         assert_eq!(read(&write(&a)).unwrap(), a);
         assert!(read("something else").is_none());
@@ -739,7 +797,7 @@ Hades:
     #[cfg(not(windows))]
     fn finds_saves_and_never_a_whole_folder() {
         let t = Tmp::new("saves");
-        let places = Places(vec![("<home>", t.0.clone()), ("<xdgData>", t.0.join("data")), ("<xdgConfig>", t.0.join("conf"))]);
+        let places = Places::of(vec![("<home>", t.0.clone()), ("<xdgData>", t.0.join("data")), ("<xdgConfig>", t.0.join("conf"))]);
         t.put("data/Hades/123/save1.dat", "12345");
         t.put("data/Hades/123/other.txt", "x");
         t.put("conf/unity3d/Maker/Hollow Knight/user1.dat", "x");

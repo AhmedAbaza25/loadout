@@ -1,4 +1,4 @@
-# Loadout's website
+# Requeue's website
 
 One page, no build step. Open it through a server: `cd site && python3 -m http.server`.
 
@@ -12,17 +12,18 @@ One page, no build step. Open it through a server: `cd site && python3 -m http.s
 - `img/share.jpg`: what a link to the page shows in a chat: `node site/make/share.js`. The address in `index.html` (canonical and `og:`) has to be the one the page is really at.
 - `site.js`: the pages of the app pass through the window in a stream while you scroll (`#pages`), the widget with four of the app's ready looks and its sizes (the looks are `WPRE` in `prototype/app.js`: change both; the other options stay in the app, because the owner found a full panel too much), and the small moves of the other sections.
 - `img/desk.webp`: the night desk behind the widget, a loop of 24 pictures (`img/desk.png` is one of them, for reduced motion). `desk-few` is the same with only the keyboard and the mouse, for a phone. `make/desk` models it in 3D, draws it at 480 by 270 and turns it into pixel art: `node site/make/desk/shoot.js <folder of the three package>`.
-- `img/wall.webp`: the wallpaper on the monitor, the two halves of the logo from `hero.js`: `node site/make/wall.js`.
+- `img/wall.webp`: the wallpaper on the monitor, the logo, large and lit, drawn in `make/mark.js`: `node site/make/wall.js`.
 - The edge between two sections is `.cut` in `style.css`, and `site.js` slides it while the page scrolls.
 - `img/chest.webp`: the chest beside "Your library stays on your PC". Four cartridges drop in, it closes, and the lock lights up: 45 pictures in one sheet, 9 in a line, that `site.js` steps through once when it comes into view and again when pressed. With reduced motion it is only the last one. `node site/make/chest/shoot.js <folder of the three package>` takes it.
 - `arcade.js`: the arcade machine of the last section can be played. The stick and the four buttons are cut from the same 3D scene (`img/arcade-parts.png`); after a new `make/arcade/shoot.js`, put the numbers it prints in style.css, beside `--sx`.
 - `img/abaza.png`: Abaza's plush, sitting beside the arcade and linking to their portfolio. It is their own character, and not under the license of this code.
 - `img/halves.svg`: the logo's halves behind the pages of the app, the pattern of the year's card. It is used in this one section only.
+- `make/mark.js`: the logo, its two halves and the word as paths. Everything in `make` that draws the logo takes it from here, and fills it with `evenodd`.
 - Visits: `make/online.sh` adds Vercel Web Analytics to the page that goes online, and only there. A press on a download button is sent as a page named `/download`, `/copy-link` (a Mac), `/send-to-my-pc` (a phone) or `/coming-to-linux`, because custom events need a paid plan. The footer says that the website counts.
-- Icons are pixel art, drawn as grids of letters in `make/icons.js`, which writes them into `index.html`. Two things are never drawn that way: Loadout's own logo and the marks of the launchers.
-- `#inv` on the first screen is a player's item bar: five slots with what Loadout does. Its icons are in `make/icons.js` too, and the words are in `data-t` in `index.html`.
+- Icons are pixel art, drawn as grids of letters in `make/icons.js`, which writes them into `index.html`. Two things are never drawn that way: Requeue's own logo and the marks of the launchers.
+- `#inv` on the first screen is a player's item bar: five slots with what Requeue does. Its icons are in `make/icons.js` too, and the words are in `data-t` in `index.html`.
 - Between the first screen and the pages of the app: `far` in `site.js` goes from 1 to 0 while the next section comes up. The first screen fades (`--out`), and the first window stands up out of its tilt. It follows the scroll both ways, and is off with reduced motion and on very low windows.
-- `#folders`: a folder that Loadout reads. The rows are in `index.html`, and `site.js` runs the light down them when they come into view and on the button. The numbers are the sample library's.
+- `#folders`: a folder that Requeue reads. The rows are in `index.html`, and `site.js` runs the light down them when they come into view and on the button. The numbers are the sample library's.
 - The download buttons follow the visitor: a phone sends the page to the PC, a Mac copies its link, and Linux says that its version is coming (`OS` in `site.js`). Change that one when there is a Linux version.
 - `#slim` is the header with the download in it. It comes when somebody scrolls up.
 - Where pixels belong: icons, the item bar, the loader's number, the name tag of the first screen, the desk, the chest and the arcade. Headings and text stay in Sora and Instrument Sans.

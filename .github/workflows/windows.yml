@@ -1,4 +1,4 @@
-# Builds Loadout's Windows installer from this repository, on GitHub's own machine.
+# Builds Requeue's Windows installer from this repository, on GitHub's own machine.
 # A tag such as v0.4.0 also makes a draft release. When SignPath is connected (the variable SIGNPATH_ORGANIZATION_ID
 # and the secret SIGNPATH_API_TOKEN), a tag is signed too: first the app, then the installer that carries it.
 name: Windows installer
@@ -93,13 +93,13 @@ jobs:
           Set-Location (Split-Path $script)
           & $nsis.FullName -INPUTCHARSET UTF8 -OUTPUTCHARSET UTF8 -V2 $script
           if ($LASTEXITCODE) { throw 'The installer was not packed' }
-          Move-Item (Join-Path $release 'nsis/x64/nsis-output.exe') $out/Loadout-setup.exe -Force
+          Move-Item (Join-Path $release 'nsis/x64/nsis-output.exe') $out/Requeue-setup.exe -Force
       - name: Upload the installer
         id: installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-unsigned
-          path: out/installer/Loadout-setup.exe
+          path: out/installer/Requeue-setup.exe
       - name: Sign the installer
         if: env.SIGN == 'true'
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
@@ -118,22 +118,22 @@ jobs:
 
       - name: Check the files
         run: |
-          foreach ($f in '../out/app/LoadoutLibrary.exe', '../out/installer/Loadout-setup.exe') {
+          foreach ($f in '../out/app/LoadoutLibrary.exe', '../out/installer/Requeue-setup.exe') {
             $i = (Get-Item $f).VersionInfo; $s = Get-AuthenticodeSignature $f
             "$f | $($i.ProductName) $($i.ProductVersion) | $($s.Status) | $((Get-FileHash $f).Hash.ToLower())"
-            if ($i.ProductName -ne 'Loadout' -or $i.ProductVersion.Trim() -ne '${{ steps.version.outputs.version }}') { throw "$f has the wrong name or version" }
+            if ($i.ProductName -ne 'Requeue' -or $i.ProductVersion.Trim() -ne '${{ steps.version.outputs.version }}') { throw "$f has the wrong name or version" }
             if ($env:SIGN -eq 'true' -and $s.Status -ne 'Valid') { throw "$f is not signed" }
           }
           $to = Join-Path $env:RUNNER_TEMP 'Loadout'
-          Start-Process (Resolve-Path ../out/installer/Loadout-setup.exe) -ArgumentList '/S', "/D=$to" -Wait
+          Start-Process (Resolve-Path ../out/installer/Requeue-setup.exe) -ArgumentList '/S', "/D=$to" -Wait
           $a = (Get-FileHash (Join-Path $to 'LoadoutLibrary.exe')).Hash; $b = (Get-FileHash ../out/app/LoadoutLibrary.exe).Hash
           if ($a -ne $b) { throw 'The installed app is not the app that was built' }
           'The installer puts exactly this app on the PC'
       - name: Upload the finished installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Loadout-setup
-          path: out/installer/Loadout-setup.exe
+          name: Requeue-setup
+          path: out/installer/Requeue-setup.exe
 
   draft:
     needs: build
@@ -144,11 +144,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Loadout-setup
+          name: Requeue-setup
       - name: Make a draft release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          sha256sum Loadout-setup.exe > Loadout-setup.exe.sha256
-          gh release create "v$VERSION" Loadout-setup.exe Loadout-setup.exe.sha256 --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Loadout $VERSION" --generate-notes
+          sha256sum Requeue-setup.exe > Requeue-setup.exe.sha256
+          gh release create "v$VERSION" Requeue-setup.exe Requeue-setup.exe.sha256 --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Requeue $VERSION" --generate-notes
