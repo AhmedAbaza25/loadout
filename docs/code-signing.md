@@ -17,7 +17,7 @@ Only two files, both built from this code: `LoadoutLibrary.exe`, the app, and `R
 
 ## How a version is made
 1. The installer is built on a Windows machine of GitHub, with the exact versions in `Cargo.lock` and `package-lock.json`.
-2. The SHA-256 of the file is written on the [download page](https://github.com/AhmedAbaza25/loadout/releases/latest), so you can check that yours is the same.
+2. The SHA-256 of the file is written on the [download page](https://github.com/AhmedAbaza25/requeue/releases/latest), so you can check that yours is the same.
 3. The same code is here, with [a build](../.github/workflows/windows.yml) that anyone can run in a copy of this repository.
 
 Requeue's own updates have a second signature, made with a key that is not on GitHub. The app checks it before it installs an update.
@@ -29,4 +29,4 @@ Requeue's own updates have a second signature, made with a key that is not on Gi
 Windows Settings, Apps, Installed apps, Requeue, Uninstall.
 
 ## Something wrong with a file?
-Open an [issue](https://github.com/AhmedAbaza25/loadout/issues).
+Open an [issue](https://github.com/AhmedAbaza25/requeue/issues).
