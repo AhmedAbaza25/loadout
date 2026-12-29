@@ -2,9 +2,9 @@
 
 <p align="center">Steam, Epic, Xbox, GOG and the games in your own folders, side by side.<br>Requeue counts your hours, keeps your achievements and helps you pick what to play tonight.<br><sub>Requeue was called Loadout until version 0.3.17. It is the same app.</sub></p>
 
-<p align="center"><a href="https://github.com/AhmedAbaza25/requeue/releases/latest/download/Loadout-setup.exe"><img src="docs/readme/download.svg" height="56" alt="Download for Windows"></a></p>
+<p align="center"><a href="https://github.com/AhmedAbaza25/loadout/releases/latest/download/Loadout-setup.exe"><img src="docs/readme/download.svg" height="56" alt="Download for Windows"></a></p>
 
-<p align="center"><b><a href="https://requeue-game.vercel.app">See the website</a></b> · <a href="https://github.com/AhmedAbaza25/requeue/releases">What is new</a> · <a href="https://github.com/AhmedAbaza25/requeue/issues">Report a problem</a><br><sub>Free and open source · Windows 10 or 11 · 10 MB · Linux is coming soon</sub></p>
+<p align="center"><b><a href="https://requeue-game.vercel.app">See the website</a></b> · <a href="https://github.com/AhmedAbaza25/loadout/releases">What is new</a> · <a href="https://github.com/AhmedAbaza25/loadout/issues">Report a problem</a><br><sub>Free and open source · Windows 10 or 11 · 10 MB · Linux is coming soon</sub></p>
 
 <p align="center">
 <img src="docs/readme/lib.webp" width="49%" alt="Every launcher, one library: covers from all your launchers side by side">
@@ -24,9 +24,9 @@
 - **All the code is here.** [This page](docs/app.md#pages-it-reads) lists every site it asks for covers, prices and guides.
 
 > [!NOTE]
-> **The download is still version 0.3.17, under the name Loadout.** The first version called Requeue is 0.3.18. It is on its way to the Microsoft Store, and its code is in the branch [store-package](https://github.com/AhmedAbaza25/requeue/tree/store-package). The setup file follows, and an installed copy will update to it.
+> **The download is still version 0.3.17, under the name Loadout.** The first version called Requeue is 0.3.18. It is on its way to the Microsoft Store, and its code is in the branch [store-package](https://github.com/AhmedAbaza25/loadout/tree/store-package). The setup file follows, and an installed copy will update to it.
 >
-> Requeue is in beta and its installer is not signed yet, so Windows may say that it does not know the publisher. The [download page](https://github.com/AhmedAbaza25/requeue/releases/latest) has the SHA-256 of the file, so you can check that yours is the same.
+> Requeue is in beta and its installer is not signed yet, so Windows may say that it does not know the publisher. The [download page](https://github.com/AhmedAbaza25/loadout/releases/latest) has the SHA-256 of the file, so you can check that yours is the same.
 
 ## What it reads from each launcher
 
